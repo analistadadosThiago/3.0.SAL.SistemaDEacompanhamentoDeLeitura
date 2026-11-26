@@ -64,7 +64,7 @@ export const Dashboard: React.FC = () => {
 
   // Main Metrics Calculation
   const metricas = useMemo(() => {
-    const totalLeituras = filteredRecords.filter(r => r.instalacao && String(r.instalacao).trim() !== '').length;
+    const totalLeituras = filteredRecords.length;
 
     const naoRealizadas = filteredRecords.filter(r => {
       const code = String(r.nl || '').trim();
@@ -429,7 +429,7 @@ export const Dashboard: React.FC = () => {
           <div className="text-3xl font-extrabold text-white font-mono tabular-nums tracking-tight">
             {formatNumber(metricas.totalLeituras)}
           </div>
-          <p className="text-[11px] text-slate-400 mt-2">Contagem geral de registros com instalação</p>
+          <p className="text-[11px] text-slate-400 mt-2">Contagem geral de registros</p>
         </div>
 
         {/* Leituras Não Realizadas */}

@@ -54,16 +54,19 @@ export const ControleEvidencias: React.FC = () => {
   const filteredBase = useMemo(() => {
     if (!hasGenerated) return [];
 
-    const ulDeNum = filtroUlDe ? Number(filtroUlDe) : 0;
-    const ulParaNum = filtroUlPara ? Number(filtroUlPara) : 99999999;
+    const ulDeNum = filtroUlDe ? Number(filtroUlDe) : null;
+    const ulParaNum = filtroUlPara ? Number(filtroUlPara) : null;
 
     return records.filter((r) => {
       if (filtroAno && String(r.Ano) !== filtroAno) return false;
       if (filtroMes && String(r.Mes).trim().toUpperCase() !== filtroMes.trim().toUpperCase()) return false;
       if (filtroMatr && String(r.matr).trim() !== filtroMatr.trim()) return false;
 
-      const rzUl = Number(r.rz_ul_lv) || 0;
-      if (rzUl < ulDeNum || rzUl > ulParaNum) return false;
+      if (ulDeNum !== null || ulParaNum !== null) {
+        const rzUl = Number(r.rz_ul_lv) || 0;
+        if (ulDeNum !== null && rzUl < ulDeNum) return false;
+        if (ulParaNum !== null && rzUl > ulParaNum) return false;
+      }
 
       return true;
     });
@@ -241,8 +244,8 @@ export const ControleEvidencias: React.FC = () => {
 
     // Calcular alerta de leituristas com evidência inferior ao esperado (< 100% ou nao_realizadas > 0)
     // Agrupados por matrícula e pré-ordenados CRESCENTE pelo INDICADOR
-    const ulDeNum = filtroUlDe ? Number(filtroUlDe) : 0;
-    const ulParaNum = filtroUlPara ? Number(filtroUlPara) : 99999999;
+    const ulDeNum = filtroUlDe ? Number(filtroUlDe) : null;
+    const ulParaNum = filtroUlPara ? Number(filtroUlPara) : null;
     const mapAlert = new Map<string, {
       mes: string;
       ano: number;
@@ -258,8 +261,11 @@ export const ControleEvidencias: React.FC = () => {
       if (String(r.Mes).trim().toUpperCase() !== filtroMes.trim().toUpperCase()) return;
       if (filtroMatr && String(r.matr).trim() !== filtroMatr.trim()) return;
 
-      const rzUl = Number(r.rz_ul_lv) || 0;
-      if (rzUl < ulDeNum || rzUl > ulParaNum) return;
+      if (ulDeNum !== null || ulParaNum !== null) {
+        const rzUl = Number(r.rz_ul_lv) || 0;
+        if (ulDeNum !== null && rzUl < ulDeNum) return;
+        if (ulParaNum !== null && rzUl > ulParaNum) return;
+      }
 
       const isSolicitada = Number(r.digitacao) >= 2;
       if (!isSolicitada) return;
@@ -384,8 +390,7 @@ export const ControleEvidencias: React.FC = () => {
           .map(([matr, qtd]) => ({ matr, qtd }))
           .sort((a, b) => b.qtd - a.qtd),
       }))
-      .sort((a, b) => (b.realizadas + b.nao_realizadas) - (a.realizadas + a.nao_realizadas))
-      .slice(0, 15);
+      .sort((a, b) => (b.realizadas + b.nao_realizadas) - (a.realizadas + a.nao_realizadas));
   }, [filteredBase]);
 
   // GRÁFICO: "Relação de dados por matrícula" - filtrados pela coluna INDICADOR e ordenados de forma decrescente
@@ -393,7 +398,6 @@ export const ControleEvidencias: React.FC = () => {
     return relacaoPorMatricula
       .filter((r) => r.indicador !== undefined && !isNaN(r.indicador))
       .sort((a, b) => b.indicador - a.indicador)
-      .slice(0, 30)
       .map((r) => ({
         name: r.matr,
         matr: r.matr,
@@ -410,7 +414,7 @@ export const ControleEvidencias: React.FC = () => {
     const anoTxt = filtroAno ? `Ano: ${filtroAno}` : 'Ano: Não Selecionado';
     const mesTxt = filtroMes ? `Mês: ${filtroMes}` : 'Mês: Não Selecionado';
     const matrTxt = filtroMatr ? `Matrícula: ${filtroMatr}` : 'Matrícula: Todas';
-    const rangeUl = `Range UL: ${filtroUlDe || '0'} até ${filtroUlPara || '99999999'}`;
+    const rangeUl = (filtroUlDe || filtroUlPara) ? `Range UL: ${filtroUlDe || 'Início'} até ${filtroUlPara || 'Fim'}` : 'Range UL: Todos';
     return `Parâmetros Ativos: ${anoTxt} | ${mesTxt} | ${matrTxt} | ${rangeUl} • Total de Razões: ${reportGeralPorRazao.length}`;
   }, [filtroAno, filtroMes, filtroMatr, filtroUlDe, filtroUlPara, reportGeralPorRazao]);
 
@@ -501,7 +505,7 @@ export const ControleEvidencias: React.FC = () => {
         {
           title: 'Relação de Dados por Matrícula',
           headers: ['MES', 'ANO', 'RAZAO', 'MATR', 'SOLICITADAS', 'REALIZADAS', 'NÃO-REALIZADAS', 'INDICADOR'],
-          data: relacaoPorMatricula.slice(0, 150).map((r) => [
+          data: relacaoPorMatricula.map((r) => [
             r.mes, r.ano, r.razao, r.matr, r.solicitadas, r.realizadas, r.nao_realizadas, `${r.indicador.toFixed(2)}%`
           ]),
         },

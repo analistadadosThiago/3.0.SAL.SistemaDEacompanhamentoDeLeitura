@@ -58,8 +58,8 @@ export const SequenciaLeitura: React.FC = () => {
   const sequenciaData = useMemo(() => {
     if (!hasGenerated) return [];
 
-    const ulDeNum = filtroUlDe ? Number(filtroUlDe) : 0;
-    const ulParaNum = filtroUlPara ? Number(filtroUlPara) : 99999999;
+    const ulDeNum = filtroUlDe ? Number(filtroUlDe) : null;
+    const ulParaNum = filtroUlPara ? Number(filtroUlPara) : null;
 
     const filtered = records.filter((r) => {
       if (filtroAno && String(r.Ano) !== filtroAno) return false;
@@ -67,8 +67,11 @@ export const SequenciaLeitura: React.FC = () => {
       if (filtroData && !matchDate(String(r.data_original || ''), filtroData)) return false;
       if (filtroMatr && String(r.matr).trim() !== filtroMatr.trim()) return false;
 
-      const rzUl = Number(r.rz_ul_lv) || 0;
-      if (rzUl < ulDeNum || rzUl > ulParaNum) return false;
+      if (ulDeNum !== null || ulParaNum !== null) {
+        const rzUl = Number(r.rz_ul_lv) || 0;
+        if (ulDeNum !== null && rzUl < ulDeNum) return false;
+        if (ulParaNum !== null && rzUl > ulParaNum) return false;
+      }
 
       return true;
     });
@@ -139,7 +142,7 @@ export const SequenciaLeitura: React.FC = () => {
     const mesTxt = filtroMes ? `Mês: ${filtroMes}` : 'Mês: Todos';
     const dataTxt = filtroData ? `Data: ${filtroData}` : 'Data: Todas';
     const matrTxt = filtroMatr ? `Matrícula: ${filtroMatr}` : 'Matrícula: Todas';
-    const rangeUl = `Range UL: ${filtroUlDe || '0'} até ${filtroUlPara || '99999999'}`;
+    const rangeUl = (filtroUlDe || filtroUlPara) ? `Range UL: ${filtroUlDe || 'Início'} até ${filtroUlPara || 'Fim'}` : 'Range UL: Todos';
     return `Parâmetros: ${anoTxt} | ${mesTxt} | ${dataTxt} | ${matrTxt} | ${rangeUl} • Total em sequência: ${sequenciaData.length} registros`;
   }, [filtroAno, filtroMes, filtroData, filtroMatr, filtroUlDe, filtroUlPara, sequenciaData]);
 

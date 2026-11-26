@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useData } from '../context/DataContext';
-import { EXTENDED_IMPEDIMENTO_CODES } from '../types';
+import { EXTENDED_IMPEDIMENTO_CODES, MONTH_ORDER } from '../types';
 import { 
   TrendingUp, PlayCircle, RotateCcw, FileSpreadsheet, FileText,
   ChevronLeft, ChevronRight, Building2, Home, Trees, Ban, Percent,
@@ -52,7 +52,7 @@ export const ControleProducao: React.FC = () => {
   const filteredRecords = useMemo(() => {
     return records.filter((r) => {
       if (filtroAno && String(r.Ano) !== filtroAno) return false;
-      if (filtroCiclo && String(r.ciclo || '').trim() !== filtroCiclo.trim()) return false;
+      if (filtroCiclo && String(r.ciclo ?? '') !== filtroCiclo) return false;
       if (filtroMatr && String(r.matr || '').trim() !== filtroMatr.trim()) return false;
       return true;
     });
@@ -73,7 +73,9 @@ export const ControleProducao: React.FC = () => {
 
     filteredRecords.forEach((r) => {
       const ano = r.Ano || 2026;
-      const ciclo = String(r.ciclo || '').trim() || 'PADRAO';
+      const ciclo = r.ciclo !== undefined && r.ciclo !== null && String(r.ciclo).trim() !== ''
+        ? String(r.ciclo)
+        : 'PADRAO';
       const matr = String(r.matr || 'SEM_MATR').trim();
       const key = `${ano}_${ciclo}_${matr}`;
 
@@ -217,8 +219,7 @@ export const ControleProducao: React.FC = () => {
           indicador,
         };
       })
-      .sort((a, b) => b.impedimentos - a.impedimentos)
-      .slice(0, 25);
+      .sort((a, b) => b.impedimentos - a.impedimentos);
   }, [groupedData]);
 
   // Paginação Tabela 1: Quantidade de Leitura
@@ -236,6 +237,113 @@ export const ControleProducao: React.FC = () => {
   }, [groupedData, pagePag]);
 
   const totalPagesPag = Math.ceil(groupedData.length / PAGE_SIZE) || 1;
+
+  // Exportar Excel consolidado do menu 3.3. Controle de Produção (por Ciclo e Leiturista)
+  const exportControleProducaoExcel = () => {
+    if (filteredRecords.length === 0) return;
+
+    const cicloMatrMap = new Map<string, {
+      ciclo: string;
+      matr: string;
+      leit_rural: number;
+      leit_povoado: number;
+      leit_urb: number;
+      impedimentos: number;
+    }>();
+
+    filteredRecords.forEach((r) => {
+      const ciclo = r.ciclo !== undefined && r.ciclo !== null && String(r.ciclo).trim() !== ''
+        ? String(r.ciclo)
+        : 'PADRAO';
+      const matr = String(r.matr || 'SEM_MATR').trim();
+      const key = `${ciclo}|||${matr}`;
+
+      if (!cicloMatrMap.has(key)) {
+        cicloMatrMap.set(key, {
+          ciclo,
+          matr,
+          leit_rural: 0,
+          leit_povoado: 0,
+          leit_urb: 0,
+          impedimentos: 0,
+        });
+      }
+
+      const item = cicloMatrMap.get(key)!;
+      const tipo = String(r.tipo || '').trim().toUpperCase();
+      if (tipo === 'RURAL') {
+        item.leit_rural += 1;
+      } else if (tipo === 'POVOADO') {
+        item.leit_povoado += 1;
+      } else if (tipo === 'URBANO') {
+        item.leit_urb += 1;
+      }
+
+      if (EXTENDED_CODES_SET.has(String(r.nl || '').trim())) {
+        item.impedimentos += 1;
+      }
+    });
+
+    const exportRows = Array.from(cicloMatrMap.values())
+      .map((item) => {
+        const leit_total = item.leit_urb + item.leit_povoado + item.leit_rural;
+        const indicador = leit_total > 0 ? (item.impedimentos / leit_total) * 100 : 0;
+        return {
+          ...item,
+          indicador,
+        };
+      })
+      .sort((a, b) => b.indicador - a.indicador);
+
+    if (exportRows.length === 0) return;
+
+    const now = new Date();
+    const dataHoraStr = now.toLocaleString('pt-BR');
+    const dateSlug = now.toISOString().slice(0, 10);
+    const cicloSlug = filtroCiclo ? `_${filtroCiclo.replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
+
+    const titleRows = [
+      ['SAL – Sistema de Análise de Leitura'],
+      ['Relatório: 3.3. Controle de Produção'],
+      [`Data e Hora do Relatório: ${dataHoraStr}`],
+      [`Filtros: Ciclo ${filtroCiclo || 'Todos'} | Ano ${filtroAno || 'Todos'} | Matrícula ${filtroMatr || 'Todas'}`],
+      [],
+    ];
+
+    const headers = [
+      'Ciclo',
+      'Leiturista',
+      'Leitura Rural',
+      'Leitura Povoado',
+      'Leitura Urbana',
+      'Impedimentos',
+      'Indicador',
+    ];
+
+    const dataRows = exportRows.map((r) => [
+      r.ciclo,
+      r.matr,
+      r.leit_rural,
+      r.leit_povoado,
+      r.leit_urb,
+      r.impedimentos,
+      `${r.indicador.toFixed(2).replace('.', ',')}%`,
+    ]);
+
+    const ws = XLSX.utils.aoa_to_sheet([...titleRows, headers, ...dataRows]);
+    ws['!cols'] = [
+      { wch: 26 },
+      { wch: 14 },
+      { wch: 16 },
+      { wch: 18 },
+      { wch: 18 },
+      { wch: 16 },
+      { wch: 14 },
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Controle_Producao');
+    XLSX.writeFile(wb, `SAL_Controle_Producao${cicloSlug}_${dateSlug}.xlsx`);
+  };
 
   // Exportar Excel (apenas da aba que estiver aberta no momento)
   const exportToExcel = () => {
@@ -316,7 +424,8 @@ export const ControleProducao: React.FC = () => {
     const cicloSlug = filtroCiclo ? `_${filtroCiclo.replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
 
     const razaoMap = new Map<string, {
-      ano: number;
+      ano: number | string;
+      mes: string;
       ciclo: string;
       matr: string;
       razao: string;
@@ -327,16 +436,20 @@ export const ControleProducao: React.FC = () => {
     }>();
 
     filteredRecords.forEach((r) => {
-      const ano = r.Ano || 2026;
-      const ciclo = String(r.ciclo || '').trim() || 'PADRAO';
+      const ano = r.Ano || '';
+      const mes = String(r.Mes ?? '').trim();
+      const ciclo = r.ciclo !== undefined && r.ciclo !== null && String(r.ciclo).trim() !== ''
+        ? String(r.ciclo)
+        : 'PADRAO';
       const matr = String(r.matr || 'SEM_MATR').trim();
       const rzRaw = String(r.rz ?? '').trim();
-      const razao = rzRaw ? rzRaw.padStart(2, '0') : '—';
-      const key = `${ano}_${ciclo}_${matr}_${razao}`;
+      const razao = rzRaw ? (/^\d+$/.test(rzRaw) ? rzRaw.padStart(2, '0') : rzRaw) : '—';
+      const key = `${ciclo}|||${mes}|||${ano}|||${matr}|||${razao}`;
 
       if (!razaoMap.has(key)) {
         razaoMap.set(key, {
           ano,
+          mes,
           ciclo,
           matr,
           razao,
@@ -389,6 +502,13 @@ export const ControleProducao: React.FC = () => {
       .sort((a, b) => {
         const cmpCiclo = a.ciclo.localeCompare(b.ciclo, undefined, { numeric: true });
         if (cmpCiclo !== 0) return cmpCiclo;
+        const cmpAno = Number(a.ano || 0) - Number(b.ano || 0);
+        if (cmpAno !== 0) return cmpAno;
+        const ordA = MONTH_ORDER[a.mes.toUpperCase()] || 99;
+        const ordB = MONTH_ORDER[b.mes.toUpperCase()] || 99;
+        if (ordA !== ordB) return ordA - ordB;
+        const cmpMes = a.mes.localeCompare(b.mes, undefined, { numeric: true });
+        if (cmpMes !== 0) return cmpMes;
         const cmpMatr = a.matr.localeCompare(b.matr, undefined, { numeric: true });
         if (cmpMatr !== 0) return cmpMatr;
         return a.razao.localeCompare(b.razao, undefined, { numeric: true });
@@ -398,11 +518,13 @@ export const ControleProducao: React.FC = () => {
 
     const headers = [
       'CICLO',
+      'MES',
+      'ANO',
       'MATR',
       'RAZÃO',
       'Leituras Urbanos',
       'Leituras Povoado',
-      'Leituras rural',
+      'Leituras Rural',
       'Impedimentos',
       'INFM',
       'LEITURAS A PAGAR',
@@ -411,6 +533,8 @@ export const ControleProducao: React.FC = () => {
 
     const dataRows = groupedByRazao.map((r) => [
       r.ciclo,
+      r.mes,
+      r.ano,
       r.matr,
       r.razao,
       r.leit_urb,
@@ -424,9 +548,11 @@ export const ControleProducao: React.FC = () => {
 
     const ws = XLSX.utils.aoa_to_sheet([headers, ...dataRows]);
     ws['!cols'] = [
-      { wch: 16 },
+      { wch: 24 },
+      { wch: 14 },
+      { wch: 8 },
       { wch: 12 },
-      { wch: 12 },
+      { wch: 10 },
       { wch: 18 },
       { wch: 18 },
       { wch: 16 },
@@ -639,7 +765,7 @@ export const ControleProducao: React.FC = () => {
   return (
     <div className="space-y-8 animate-fade-in text-slate-100 print:p-0 pb-12">
       {/* Título do menu no topo */}
-      <div className="border-b border-slate-800 pb-4">
+      <div className="border-b border-slate-800 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="p-2 rounded-xl bg-blue-600/20 text-cyan-400 border border-blue-500/30">
             <TrendingUp className="w-6 h-6" />
@@ -653,6 +779,15 @@ export const ControleProducao: React.FC = () => {
             </p>
           </div>
         </div>
+        <button
+          type="button"
+          onClick={exportControleProducaoExcel}
+          disabled={filteredRecords.length === 0}
+          className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600/20 text-emerald-400 border border-emerald-600/30 hover:bg-emerald-600/30 disabled:opacity-40 disabled:cursor-not-allowed rounded-xl text-xs font-semibold transition-all cursor-pointer self-start sm:self-auto print:hidden"
+        >
+          <FileSpreadsheet className="w-4 h-4" />
+          Exportar Excel
+        </button>
       </div>
 
       {/* FILTROS NO TOPO: Ano, Ciclo, Matrícula */}
@@ -692,7 +827,7 @@ export const ControleProducao: React.FC = () => {
                 onChange={(e) => setFiltroCiclo(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-[#0b0f19] border border-slate-700 rounded-xl text-xs text-slate-200 font-semibold focus:outline-none focus:border-blue-500 transition-colors"
               >
-                <option value="">Todos os Ciclos ({opcoesCiclos.length})</option>
+                <option value="">Todos os Ciclos</option>
                 {opcoesCiclos.map((ciclo) => (
                   <option key={ciclo} value={ciclo}>
                     {ciclo}

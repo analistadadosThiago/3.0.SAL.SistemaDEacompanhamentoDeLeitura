@@ -84,16 +84,19 @@ export const ControleLeiturista: React.FC = () => {
 
     // Verificação de colaboradores acima da meta (> 0.50%)
     const leituristasMap = new Map<string, { total: number; imp: number; matr: string; rz: string }>();
-    const ulDeNum = filtroUlDe ? Number(filtroUlDe) : 0;
-    const ulParaNum = filtroUlPara ? Number(filtroUlPara) : 99999999;
+    const ulDeNum = filtroUlDe ? Number(filtroUlDe) : null;
+    const ulParaNum = filtroUlPara ? Number(filtroUlPara) : null;
 
     records.forEach((r) => {
       if (String(r.Ano) !== filtroAno) return;
       if (String(r.Mes).trim().toUpperCase() !== filtroMes.trim().toUpperCase()) return;
       if (filtroMatr && String(r.matr).trim() !== filtroMatr.trim()) return;
       
-      const rzUl = Number(r.rz_ul_lv) || 0;
-      if (rzUl < ulDeNum || rzUl > ulParaNum) return;
+      if (ulDeNum !== null || ulParaNum !== null) {
+        const rzUl = Number(r.rz_ul_lv) || 0;
+        if (ulDeNum !== null && rzUl < ulDeNum) return;
+        if (ulParaNum !== null && rzUl > ulParaNum) return;
+      }
 
       const matr = String(r.matr || 'SEM_MATR').trim();
       if (!leituristasMap.has(matr)) {
@@ -136,16 +139,19 @@ export const ControleLeiturista: React.FC = () => {
   // Base filtrada em nível de registro bruto
   const rawFilteredRecords = useMemo(() => {
     if (!hasGenerated) return [];
-    const ulDeNum = filtroUlDe ? Number(filtroUlDe) : 0;
-    const ulParaNum = filtroUlPara ? Number(filtroUlPara) : 99999999;
+    const ulDeNum = filtroUlDe ? Number(filtroUlDe) : null;
+    const ulParaNum = filtroUlPara ? Number(filtroUlPara) : null;
 
     return records.filter((r) => {
       if (filtroAno && String(r.Ano) !== filtroAno) return false;
       if (filtroMes && String(r.Mes).trim().toUpperCase() !== filtroMes.trim().toUpperCase()) return false;
       if (filtroMatr && String(r.matr).trim() !== filtroMatr.trim()) return false;
 
-      const rzUl = Number(r.rz_ul_lv) || 0;
-      if (rzUl < ulDeNum || rzUl > ulParaNum) return false;
+      if (ulDeNum !== null || ulParaNum !== null) {
+        const rzUl = Number(r.rz_ul_lv) || 0;
+        if (ulDeNum !== null && rzUl < ulDeNum) return false;
+        if (ulParaNum !== null && rzUl > ulParaNum) return false;
+      }
 
       return true;
     });
@@ -378,7 +384,7 @@ export const ControleLeiturista: React.FC = () => {
     const anoTxt = filtroAno ? `Ano: ${filtroAno}` : 'Ano: Não Selecionado';
     const mesTxt = filtroMes ? `Mês: ${filtroMes}` : 'Mês: Não Selecionado';
     const matrTxt = filtroMatr ? `Matrícula: ${filtroMatr}` : 'Matrícula: Todas';
-    const rangeUl = `Range UL: ${filtroUlDe || '0'} até ${filtroUlPara || '99999999'}`;
+    const rangeUl = (filtroUlDe || filtroUlPara) ? `Range UL: ${filtroUlDe || 'Início'} até ${filtroUlPara || 'Fim'}` : 'Range UL: Todos';
     return `Parâmetros Ativos: ${anoTxt} | ${mesTxt} | ${matrTxt} | ${rangeUl} • Grupos por Matrícula: ${groupedData.length} | Total Impedimentos Geral: ${impedimentosGeralRecords.length}`;
   }, [filtroAno, filtroMes, filtroMatr, filtroUlDe, filtroUlPara, groupedData, impedimentosGeralRecords]);
 
@@ -444,7 +450,7 @@ export const ControleLeiturista: React.FC = () => {
         {
           title: 'Relação de Impedimentos Geral (Ocorrências em Campo)',
           headers: ['ANO', 'MES', 'RAZAO', 'UL', 'TIPO', 'NL', 'DATA', 'HORA', 'ENDEREÇO'],
-          data: impedimentosGeralRecords.slice(0, 150).map((r) => [
+          data: impedimentosGeralRecords.map((r) => [
             r.Ano, r.Mes, r.rz, r.rz_ul_lv, r.tipo, r.nl, r.data_original, r.hora_original, r.endereco || '—'
           ]),
         },

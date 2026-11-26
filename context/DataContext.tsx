@@ -109,8 +109,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const opcoesCiclos = useMemo(() => {
     const set = new Set<string>();
     records.forEach(r => {
-      if (r.ciclo && String(r.ciclo).trim()) {
-        set.add(String(r.ciclo).trim());
+      if (r.ciclo !== undefined && r.ciclo !== null && String(r.ciclo).trim() !== '') {
+        set.add(String(r.ciclo));
       }
     });
     return Array.from(set).sort();
