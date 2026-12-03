@@ -5,15 +5,15 @@ import {
   TrendingUp, PlayCircle, RotateCcw, FileSpreadsheet, FileText,
   ChevronLeft, ChevronRight, Building2, Home, Trees, Ban, Percent,
   BarChart3, Users, DollarSign, Layers, ListFilter, Loader2,
-  BookOpen, Download, Sparkles
+  BookOpen, Download, Sparkles, Image as ImageIcon
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip,
   ResponsiveContainer, Cell, LabelList
 } from 'recharts';
 import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import jsPDF from 'jspdf';
-import { exportPdfReport } from '../utils/pdfExport';
 
 const EXTENDED_CODES_SET = new Set(EXTENDED_IMPEDIMENTO_CODES);
 const PAGE_SIZE = 20;
@@ -238,115 +238,422 @@ export const ControleProducao: React.FC = () => {
 
   const totalPagesPag = Math.ceil(groupedData.length / PAGE_SIZE) || 1;
 
-  // Exportar Excel consolidado do menu 3.3. Controle de Produção (por Ciclo e Leiturista)
-  const exportControleProducaoExcel = () => {
+  // Exportar Dados completos (aba "Dados Completos por leiturista" + abas por MATR com congelamento, cores e bordas)
+  const exportControleProducaoExcel = async () => {
     if (filteredRecords.length === 0) return;
-
-    const cicloMatrMap = new Map<string, {
-      ciclo: string;
-      matr: string;
-      leit_rural: number;
-      leit_povoado: number;
-      leit_urb: number;
-      impedimentos: number;
-    }>();
-
-    filteredRecords.forEach((r) => {
-      const ciclo = r.ciclo !== undefined && r.ciclo !== null && String(r.ciclo).trim() !== ''
-        ? String(r.ciclo)
-        : 'PADRAO';
-      const matr = String(r.matr || 'SEM_MATR').trim();
-      const key = `${ciclo}|||${matr}`;
-
-      if (!cicloMatrMap.has(key)) {
-        cicloMatrMap.set(key, {
-          ciclo,
-          matr,
-          leit_rural: 0,
-          leit_povoado: 0,
-          leit_urb: 0,
-          impedimentos: 0,
-        });
-      }
-
-      const item = cicloMatrMap.get(key)!;
-      const tipo = String(r.tipo || '').trim().toUpperCase();
-      if (tipo === 'RURAL') {
-        item.leit_rural += 1;
-      } else if (tipo === 'POVOADO') {
-        item.leit_povoado += 1;
-      } else if (tipo === 'URBANO') {
-        item.leit_urb += 1;
-      }
-
-      if (EXTENDED_CODES_SET.has(String(r.nl || '').trim())) {
-        item.impedimentos += 1;
-      }
-    });
-
-    const exportRows = Array.from(cicloMatrMap.values())
-      .map((item) => {
-        const leit_total = item.leit_urb + item.leit_povoado + item.leit_rural;
-        const indicador = leit_total > 0 ? (item.impedimentos / leit_total) * 100 : 0;
-        return {
-          ...item,
-          indicador,
-        };
-      })
-      .sort((a, b) => b.indicador - a.indicador);
-
-    if (exportRows.length === 0) return;
 
     const now = new Date();
     const dataHoraStr = now.toLocaleString('pt-BR');
     const dateSlug = now.toISOString().slice(0, 10);
     const cicloSlug = filtroCiclo ? `_${filtroCiclo.replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
 
-    const titleRows = [
-      ['SAL – Sistema de Análise de Leitura'],
-      ['Relatório: 3.3. Controle de Produção'],
-      [`Data e Hora do Relatório: ${dataHoraStr}`],
-      [`Filtros: Ciclo ${filtroCiclo || 'Todos'} | Ano ${filtroAno || 'Todos'} | Matrícula ${filtroMatr || 'Todas'}`],
-      [],
-    ];
+    // 1) Dados para a aba "Dados Completos por leiturista" (TOTAL de todos os razões por leiturista, sem coluna RAZAO)
+    const leituristaMap = new Map<string, {
+      ano: number | string;
+      mes: string;
+      ciclo: string;
+      matr: string;
+      leit_urb: number;
+      leit_povoado: number;
+      leit_rural: number;
+      impedimentos: number;
+    }>();
 
-    const headers = [
-      'Ciclo',
-      'Leiturista',
-      'Leitura Rural',
-      'Leitura Povoado',
-      'Leitura Urbana',
+    // 2) Dados para as abas por MATR (agrupado por ANO, CICLO, MATR, RAZAO, UL)
+    const groupMap = new Map<string, {
+      ano: number | string;
+      ciclo: string;
+      matr: string;
+      razao: string;
+      ul: string;
+      leit_urb: number;
+      leit_povoado: number;
+      leit_rural: number;
+      impedimentos: number;
+    }>();
+
+    filteredRecords.forEach((r) => {
+      const ano = r.Ano || '';
+      const mes = String(r.Mes ?? '').trim();
+      const ciclo = r.ciclo !== undefined && r.ciclo !== null && String(r.ciclo).trim() !== ''
+        ? String(r.ciclo)
+        : 'PADRAO';
+      const matr = String(r.matr || 'SEM_MATR').trim();
+      const rzRaw = String(r.rz ?? '').trim();
+      const razao = rzRaw ? (/^\d+$/.test(rzRaw) ? rzRaw.padStart(2, '0') : rzRaw) : '—';
+      const ul = r.rz_ul_lv !== undefined && r.rz_ul_lv !== null ? String(r.rz_ul_lv) : '';
+
+      const leituristaKey = `${ciclo}|||${mes}|||${ano}|||${matr}`;
+      if (!leituristaMap.has(leituristaKey)) {
+        leituristaMap.set(leituristaKey, {
+          ano,
+          mes,
+          ciclo,
+          matr,
+          leit_urb: 0,
+          leit_povoado: 0,
+          leit_rural: 0,
+          impedimentos: 0,
+        });
+      }
+
+      const ulKey = `${ano}|||${ciclo}|||${matr}|||${razao}|||${ul}`;
+      if (!groupMap.has(ulKey)) {
+        groupMap.set(ulKey, {
+          ano,
+          ciclo,
+          matr,
+          razao,
+          ul,
+          leit_urb: 0,
+          leit_povoado: 0,
+          leit_rural: 0,
+          impedimentos: 0,
+        });
+      }
+
+      const itemLeiturista = leituristaMap.get(leituristaKey)!;
+      const itemUl = groupMap.get(ulKey)!;
+
+      const tipo = String(r.tipo || '').trim().toUpperCase();
+      if (tipo === 'URBANO') {
+        itemLeiturista.leit_urb += 1;
+        itemUl.leit_urb += 1;
+      } else if (tipo === 'POVOADO') {
+        itemLeiturista.leit_povoado += 1;
+        itemUl.leit_povoado += 1;
+      } else if (tipo === 'RURAL') {
+        itemLeiturista.leit_rural += 1;
+        itemUl.leit_rural += 1;
+      }
+
+      if (EXTENDED_CODES_SET.has(String(r.nl || '').trim())) {
+        itemLeiturista.impedimentos += 1;
+        itemUl.impedimentos += 1;
+      }
+    });
+
+    const calcLeiturasAPagar = (urb: number, povoado: number, rural: number, imp: number) => {
+      return Math.max(0, (urb + povoado) - 8000 - imp + rural);
+    };
+
+    const groupedByLeiturista = Array.from(leituristaMap.values())
+      .map((item) => {
+        const leit_total_pov_urb = item.leit_urb + item.leit_povoado;
+        const leit_total_rural = item.leit_rural;
+        const leit_total = leit_total_pov_urb + leit_total_rural;
+        const indicador = leit_total > 0 ? (item.impedimentos / leit_total) * 100 : 0;
+
+        const leiturasAPagar = calcLeiturasAPagar(
+          item.leit_urb,
+          item.leit_povoado,
+          item.leit_rural,
+          item.impedimentos
+        );
+
+        const baseExtraPag = leit_total_pov_urb > 8000 ? (leit_total_pov_urb - 8000) : 0;
+        const isPremiado = indicador <= 0.50;
+        const valorPremiacao = isPremiado ? 100.00 : 0.00;
+        const valorCalculado = (baseExtraPag * 0.15) + (item.leit_rural * 1.50) + valorPremiacao;
+        const valorTotal = `R$ ${valorCalculado.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+        return {
+          ...item,
+          leit_total_pov_urb,
+          leit_total_rural,
+          indicador,
+          leiturasAPagar,
+          valorTotal,
+        };
+      })
+      .sort((a, b) => {
+        const cmpCiclo = a.ciclo.localeCompare(b.ciclo, undefined, { numeric: true });
+        if (cmpCiclo !== 0) return cmpCiclo;
+        const cmpAno = Number(a.ano || 0) - Number(b.ano || 0);
+        if (cmpAno !== 0) return cmpAno;
+        const ordA = MONTH_ORDER[a.mes.toUpperCase()] || 99;
+        const ordB = MONTH_ORDER[b.mes.toUpperCase()] || 99;
+        if (ordA !== ordB) return ordA - ordB;
+        const cmpMes = a.mes.localeCompare(b.mes, undefined, { numeric: true });
+        if (cmpMes !== 0) return cmpMes;
+        return a.matr.localeCompare(b.matr, undefined, { numeric: true });
+      });
+
+    const allRows = Array.from(groupMap.values()).map((item) => {
+      const leit_total = item.leit_urb + item.leit_povoado + item.leit_rural;
+      const indicador = leit_total > 0 ? (item.impedimentos / leit_total) * 100 : 0;
+      const leiturasAPagar = calcLeiturasAPagar(
+        item.leit_urb,
+        item.leit_povoado,
+        item.leit_rural,
+        item.impedimentos
+      );
+      return {
+        ...item,
+        leit_total,
+        leiturasAPagar,
+        indicador,
+      };
+    });
+
+    if (allRows.length === 0) return;
+
+    const wb = new ExcelJS.Workbook();
+    const usedSheetNames = new Set<string>();
+
+    const thinBorder: Partial<ExcelJS.Borders> = {
+      top: { style: 'thin', color: { argb: 'FF000000' } },
+      left: { style: 'thin', color: { argb: 'FF000000' } },
+      bottom: { style: 'thin', color: { argb: 'FF000000' } },
+      right: { style: 'thin', color: { argb: 'FF000000' } },
+    };
+
+    const headerFill: ExcelJS.Fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFFCE4D6' }, // Laranja claro
+    };
+
+    const totalFill: ExcelJS.Fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFE2EFDA' }, // Verde claro (tema)
+    };
+
+    const applySheetBordersAndFreeze = (
+      ws: ExcelJS.Worksheet,
+      colWidths: number[],
+      hasTotalRow: boolean
+    ) => {
+      ws.views = [{ state: 'frozen', ySplit: 6 }];
+      ws.columns = colWidths.map((width) => ({ width }));
+
+      const lastRowIdx = ws.rowCount;
+      const colCount = colWidths.length;
+
+      for (let rIdx = 1; rIdx <= lastRowIdx; rIdx++) {
+        const row = ws.getRow(rIdx);
+        const isHeader = rIdx === 6;
+        const isTotal = hasTotalRow && rIdx === lastRowIdx;
+
+        for (let cIdx = 1; cIdx <= colCount; cIdx++) {
+          const cell = row.getCell(cIdx);
+          cell.border = thinBorder;
+
+          if (isHeader) {
+            cell.font = { bold: true, color: { argb: 'FF000000' } };
+            cell.fill = headerFill;
+          } else if (isTotal) {
+            cell.font = { bold: true, color: { argb: 'FF000000' } };
+            cell.fill = totalFill;
+          } else if (rIdx === 1) {
+            cell.font = { bold: true, size: 12, color: { argb: 'FF0F172A' } };
+          }
+        }
+
+        if (rIdx >= 1 && rIdx <= 5 && colCount > 1) {
+          ws.mergeCells(rIdx, 1, rIdx, colCount);
+        }
+      }
+    };
+
+    // Aba: "Dados Completos por leiturista" (TOTAL de todos os razões, sem coluna RAZAO)
+    const dadosSheetName = 'Dados Completos por leiturista';
+    usedSheetNames.add(dadosSheetName.toLowerCase());
+    const wsDados = wb.addWorksheet(dadosSheetName);
+
+    wsDados.addRow(['SAL – Sistema de Análise de Leitura']);
+    wsDados.addRow(['Relatório: 3.3. Controle de Produção – Dados Completos por Leiturista']);
+    wsDados.addRow([`Data e Hora do Relatório: ${dataHoraStr}`]);
+    wsDados.addRow([`Filtros: Ciclo ${filtroCiclo || 'Todos'} | Ano ${filtroAno || 'Todos'} | Matrícula ${filtroMatr || 'Todas'}`]);
+    wsDados.addRow([]);
+    wsDados.addRow([
+      'CICLO',
+      'MES',
+      'ANO',
+      'MATR',
+      'Leituras Urbanos',
+      'Leituras Povoado',
+      'Leituras Rural',
+      'LEIT. TOTAL (Povoado + Urbano)',
+      'LEIT. TOTAL (rural)',
       'Impedimentos',
-      'Indicador',
-    ];
-
-    const dataRows = exportRows.map((r) => [
-      r.ciclo,
-      r.matr,
-      r.leit_rural,
-      r.leit_povoado,
-      r.leit_urb,
-      r.impedimentos,
-      `${r.indicador.toFixed(2).replace('.', ',')}%`,
+      'INFM',
+      'LEITURAS A PAGAR',
+      'VALOR TOTAL',
     ]);
 
-    const ws = XLSX.utils.aoa_to_sheet([...titleRows, headers, ...dataRows]);
-    ws['!cols'] = [
-      { wch: 26 },
-      { wch: 14 },
-      { wch: 16 },
-      { wch: 18 },
-      { wch: 18 },
-      { wch: 16 },
-      { wch: 14 },
+    groupedByLeiturista.forEach((r) => {
+      wsDados.addRow([
+        r.ciclo,
+        r.mes,
+        r.ano,
+        r.matr,
+        r.leit_urb,
+        r.leit_povoado,
+        r.leit_rural,
+        r.leit_total_pov_urb,
+        r.leit_total_rural,
+        r.impedimentos,
+        `${r.indicador.toFixed(2).replace('.', ',')}%`,
+        r.leiturasAPagar,
+        r.valorTotal,
+      ]);
+    });
+
+    const totalDadosUrb = groupedByLeiturista.reduce((acc, r) => acc + r.leit_urb, 0);
+    const totalDadosPov = groupedByLeiturista.reduce((acc, r) => acc + r.leit_povoado, 0);
+    const totalDadosRur = groupedByLeiturista.reduce((acc, r) => acc + r.leit_rural, 0);
+    const totalDadosPovUrb = totalDadosUrb + totalDadosPov;
+    const totalDadosGeral = totalDadosPovUrb + totalDadosRur;
+    const totalDadosImp = groupedByLeiturista.reduce((acc, r) => acc + r.impedimentos, 0);
+    const totalDadosInfm = totalDadosGeral > 0 ? (totalDadosImp / totalDadosGeral) * 100 : 0;
+    const totalDadosLeitPagar = groupedByLeiturista.reduce((acc, r) => acc + r.leiturasAPagar, 0);
+
+    wsDados.addRow([
+      'TOTAL',
+      '',
+      '',
+      '',
+      totalDadosUrb,
+      totalDadosPov,
+      totalDadosRur,
+      totalDadosPovUrb,
+      totalDadosRur,
+      totalDadosImp,
+      `${totalDadosInfm.toFixed(2).replace('.', ',')}%`,
+      totalDadosLeitPagar,
+      '',
+    ]);
+
+    applySheetBordersAndFreeze(
+      wsDados,
+      [24, 14, 8, 12, 18, 18, 16, 28, 20, 15, 12, 18, 16],
+      true
+    );
+
+    // Abas separadas por MATR
+    const byMatr = new Map<string, typeof allRows>();
+    allRows.forEach((row) => {
+      if (!byMatr.has(row.matr)) {
+        byMatr.set(row.matr, []);
+      }
+      byMatr.get(row.matr)!.push(row);
+    });
+
+    const sortedMatrs = Array.from(byMatr.keys()).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true })
+    );
+
+    const headersMatr = [
+      'ANO',
+      'CICLO',
+      'MATR',
+      'RAZAO',
+      'UL',
+      'LEIT. URB',
+      'LEIT. POVOADO',
+      'LEIT. RURAL',
+      'LEIT. TOTAL',
+      'IMPEDIMENTOS',
+      'LEITURAS A PAGAR',
+      'INDICADOR (%)',
     ];
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Controle_Producao');
-    XLSX.writeFile(wb, `SAL_Controle_Producao${cicloSlug}_${dateSlug}.xlsx`);
+
+    sortedMatrs.forEach((matr) => {
+      const matrRows = byMatr.get(matr)!.sort((a, b) => {
+        const cmpAno = Number(a.ano || 0) - Number(b.ano || 0);
+        if (cmpAno !== 0) return cmpAno;
+        const cmpCiclo = a.ciclo.localeCompare(b.ciclo, undefined, { numeric: true });
+        if (cmpCiclo !== 0) return cmpCiclo;
+        const cmpRazao = a.razao.localeCompare(b.razao, undefined, { numeric: true });
+        if (cmpRazao !== 0) return cmpRazao;
+        return a.ul.localeCompare(b.ul, undefined, { numeric: true });
+      });
+
+      // Sanitiza nome da aba para atender às restrições do Excel (máx 31 chars, sem : \ / ? * [ ])
+      let baseName = matr.replace(/[:\\/?*\[\]]/g, '_').trim() || 'SEM_MATR';
+      baseName = baseName.slice(0, 31);
+      let sheetName = baseName;
+      let suffix = 2;
+      while (usedSheetNames.has(sheetName.toLowerCase())) {
+        const suffixStr = `_${suffix}`;
+        sheetName = `${baseName.slice(0, 31 - suffixStr.length)}${suffixStr}`;
+        suffix += 1;
+      }
+      usedSheetNames.add(sheetName.toLowerCase());
+
+      const ws = wb.addWorksheet(sheetName);
+      ws.addRow(['SAL – Sistema de Análise de Leitura']);
+      ws.addRow([`Relatório: 3.3. Controle de Produção – Matrícula ${matr}`]);
+      ws.addRow([`Data e Hora do Relatório: ${dataHoraStr}`]);
+      ws.addRow([`Filtros: Ciclo ${filtroCiclo || 'Todos'} | Ano ${filtroAno || 'Todos'} | Matrícula ${filtroMatr || 'Todas'}`]);
+      ws.addRow([]);
+      ws.addRow(headersMatr);
+
+      matrRows.forEach((r) => {
+        ws.addRow([
+          r.ano,
+          r.ciclo,
+          r.matr,
+          r.razao,
+          r.ul,
+          r.leit_urb,
+          r.leit_povoado,
+          r.leit_rural,
+          r.leit_total,
+          r.impedimentos,
+          r.leiturasAPagar,
+          `${r.indicador.toFixed(2).replace('.', ',')}%`,
+        ]);
+      });
+
+      const totalUrb = matrRows.reduce((acc, r) => acc + r.leit_urb, 0);
+      const totalPovoado = matrRows.reduce((acc, r) => acc + r.leit_povoado, 0);
+      const totalRural = matrRows.reduce((acc, r) => acc + r.leit_rural, 0);
+      const totalLeit = matrRows.reduce((acc, r) => acc + r.leit_total, 0);
+      const totalImp = matrRows.reduce((acc, r) => acc + r.impedimentos, 0);
+      const totalLeitAPagarMatr = calcLeiturasAPagar(totalUrb, totalPovoado, totalRural, totalImp);
+      const totalIndicador = totalLeit > 0 ? (totalImp / totalLeit) * 100 : 0;
+
+      ws.addRow([
+        'TOTAL',
+        '',
+        '',
+        '',
+        '',
+        totalUrb,
+        totalPovoado,
+        totalRural,
+        totalLeit,
+        totalImp,
+        totalLeitAPagarMatr,
+        `${totalIndicador.toFixed(2).replace('.', ',')}%`,
+      ]);
+
+      applySheetBordersAndFreeze(
+        ws,
+        [10, 24, 12, 10, 14, 12, 16, 14, 14, 15, 18, 16],
+        true
+      );
+    });
+
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `SAL_Dados_Completos_Controle_Producao${cicloSlug}_${dateSlug}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
-  // Exportar Excel (apenas da aba que estiver aberta no momento)
-  const exportToExcel = () => {
+  // Exportar Dados de pagamento / Orientações
+  const exportToExcel = async () => {
     const now = new Date();
     const dataHoraStr = now.toLocaleString('pt-BR');
     const dateSlug = now.toISOString().slice(0, 10);
@@ -377,82 +684,143 @@ export const ControleProducao: React.FC = () => {
 
     if (groupedData.length === 0) return;
 
-    const titleRows = [
-      ['SAL – Sistema de Análise de Leitura'],
-      [`Relatório: 3.3. Controle de Produção – ${activeTab === 'quantidade' ? 'Relação de Quantidade de Leitura' : 'Relação de Pagamentos'}`],
-      [`Data e Hora do Relatório: ${dataHoraStr}`],
-      [`Filtros (Base CICLO): Ciclo ${filtroCiclo || 'Todos'} | Ano ${filtroAno || 'Todos'} | Matrícula ${filtroMatr || 'Todas'}`],
-      [],
-    ];
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Relacao_de_Pagamentos');
 
-    const wb = XLSX.utils.book_new();
+    ws.views = [{ state: 'frozen', ySplit: 6 }];
 
-    if (activeTab === 'quantidade') {
-      const headersQtd = [
-        'ANO', 'CICLO', 'MATR',
-        'LEIT. URB', 'LEIT. POVOADO', 'LEIT. RURAL', 'LEIT. TOTAL',
-        'IMPEDIMENTOS', 'INDICADOR (%)'
-      ];
-      const dataQtd = groupedData.map((r) => [
-        r.ano, r.ciclo, r.matr,
-        r.leit_urb, r.leit_povoado, r.leit_rural, r.leit_total,
-        r.impedimentos, `${r.indicador.toFixed(2).replace('.', ',')}%`
+    const colWidths = [10, 26, 12, 14, 18, 16, 18];
+    ws.columns = colWidths.map((width) => ({ width }));
+
+    ws.addRow(['SAL – Sistema de Análise de Leitura']);
+    ws.addRow(['Relatório: 3.3. Controle de Produção – Relação de Pagamentos']);
+    ws.addRow([`Data e Hora do Relatório: ${dataHoraStr}`]);
+    ws.addRow([`Filtros (Base CICLO): Ciclo ${filtroCiclo || 'Todos'} | Ano ${filtroAno || 'Todos'} | Matrícula ${filtroMatr || 'Todas'}`]);
+    ws.addRow([]);
+    ws.addRow([
+      'ANO',
+      'CICLO',
+      'MATR',
+      'LEIT. RURAL',
+      'LEITURAS A PAGAR',
+      'PREMIAÇÃO',
+      'VALOR TOTAL',
+    ]);
+
+    groupedData.forEach((r) => {
+      ws.addRow([
+        r.ano,
+        r.ciclo,
+        r.matr,
+        r.leit_rural,
+        r.leiturasAPagar,
+        r.premiacao,
+        r.valorTotal,
       ]);
-      const wsQtd = XLSX.utils.aoa_to_sheet([...titleRows, headersQtd, ...dataQtd]);
-      XLSX.utils.book_append_sheet(wb, wsQtd, 'Quantidade_de_Leitura');
-      XLSX.writeFile(wb, `SAL_Quantidade_Leitura${cicloSlug}_${dateSlug}.xlsx`);
-    } else if (activeTab === 'pagamentos') {
-      const headersPag = [
-        'ANO', 'CICLO', 'MATR', 'LEIT. RURAL',
-        'LEITURAS A PAGAR', 'PREMIAÇÃO', 'VALOR TOTAL'
-      ];
-      const dataPag = groupedData.map((r) => [
-        r.ano, r.ciclo, r.matr, r.leit_rural,
-        r.leiturasAPagar, r.premiacao, r.valorTotal
-      ]);
-      const wsPag = XLSX.utils.aoa_to_sheet([...titleRows, headersPag, ...dataPag]);
-      XLSX.utils.book_append_sheet(wb, wsPag, 'Relacao_de_Pagamentos');
-      XLSX.writeFile(wb, `SAL_Relacao_Pagamentos${cicloSlug}_${dateSlug}.xlsx`);
+    });
+
+    const totalLeitRural = groupedData.reduce((acc, r) => acc + r.leit_rural, 0);
+    const totalLeiturasAPagar = groupedData.reduce((acc, r) => acc + r.leiturasAPagar, 0);
+
+    ws.addRow([
+      'TOTAL',
+      '',
+      '',
+      totalLeitRural,
+      totalLeiturasAPagar,
+      '',
+      '',
+    ]);
+
+    const thinBorder: Partial<ExcelJS.Borders> = {
+      top: { style: 'thin', color: { argb: 'FF000000' } },
+      left: { style: 'thin', color: { argb: 'FF000000' } },
+      bottom: { style: 'thin', color: { argb: 'FF000000' } },
+      right: { style: 'thin', color: { argb: 'FF000000' } },
+    };
+
+    const orangeHeaderFill: ExcelJS.Fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFF4B084' }, // Laranja
+    };
+
+    const lastRowIdx = ws.rowCount;
+    const colCount = colWidths.length;
+
+    for (let rIdx = 1; rIdx <= lastRowIdx; rIdx++) {
+      const row = ws.getRow(rIdx);
+      const isHeader = rIdx === 6;
+      const isTotal = rIdx === lastRowIdx;
+
+      for (let cIdx = 1; cIdx <= colCount; cIdx++) {
+        const cell = row.getCell(cIdx);
+        cell.border = thinBorder;
+
+        if (isHeader) {
+          cell.font = { bold: true, color: { argb: 'FF000000' } };
+          cell.fill = orangeHeaderFill;
+        } else if (isTotal) {
+          cell.font = { bold: true, color: { argb: 'FF000000' } };
+        } else if (rIdx === 1) {
+          cell.font = { bold: true, size: 12, color: { argb: 'FF0F172A' } };
+        }
+      }
+
+      if (rIdx >= 1 && rIdx <= 5) {
+        ws.mergeCells(rIdx, 1, rIdx, colCount);
+      }
     }
+
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `SAL_Relacao_Pagamentos${cicloSlug}_${dateSlug}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
-  // Novo Botão "Exportar Dados" (na Relação de Pagamentos) agrupado e separado por RAZÃO
-  const exportDadosPagamentosExcel = () => {
+  // Exportar imagem JPEG com TOTAL por leiturista + frase dinâmica de ciclo e razões (sem coluna UL)
+  const exportToJPEG = () => {
     if (filteredRecords.length === 0) return;
-    const now = new Date();
-    const dateSlug = now.toISOString().slice(0, 10);
-    const cicloSlug = filtroCiclo ? `_${filtroCiclo.replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
 
-    const razaoMap = new Map<string, {
-      ano: number | string;
-      mes: string;
+    const matrMap = new Map<string, {
       ciclo: string;
       matr: string;
-      razao: string;
       leit_urb: number;
       leit_povoado: number;
       leit_rural: number;
       impedimentos: number;
     }>();
 
+    const ciclosSet = new Set<string>();
+    const razoesSet = new Set<string>();
+
     filteredRecords.forEach((r) => {
-      const ano = r.Ano || '';
-      const mes = String(r.Mes ?? '').trim();
       const ciclo = r.ciclo !== undefined && r.ciclo !== null && String(r.ciclo).trim() !== ''
         ? String(r.ciclo)
         : 'PADRAO';
       const matr = String(r.matr || 'SEM_MATR').trim();
       const rzRaw = String(r.rz ?? '').trim();
-      const razao = rzRaw ? (/^\d+$/.test(rzRaw) ? rzRaw.padStart(2, '0') : rzRaw) : '—';
-      const key = `${ciclo}|||${mes}|||${ano}|||${matr}|||${razao}`;
 
-      if (!razaoMap.has(key)) {
-        razaoMap.set(key, {
-          ano,
-          mes,
+      if (ciclo && ciclo !== 'PADRAO') {
+        ciclosSet.add(ciclo);
+      }
+      if (rzRaw && rzRaw !== '0' && rzRaw !== '00') {
+        razoesSet.add(/^\d+$/.test(rzRaw) ? rzRaw.padStart(2, '0') : rzRaw);
+      }
+
+      const key = `${ciclo}|||${matr}`;
+      if (!matrMap.has(key)) {
+        matrMap.set(key, {
           ciclo,
           matr,
-          razao,
           leit_urb: 0,
           leit_povoado: 0,
           leit_rural: 0,
@@ -460,7 +828,7 @@ export const ControleProducao: React.FC = () => {
         });
       }
 
-      const item = razaoMap.get(key)!;
+      const item = matrMap.get(key)!;
       const tipo = String(r.tipo || '').trim().toUpperCase();
       if (tipo === 'URBANO') {
         item.leit_urb += 1;
@@ -475,147 +843,215 @@ export const ControleProducao: React.FC = () => {
       }
     });
 
-    const groupedByRazao = Array.from(razaoMap.values())
+    const rows = Array.from(matrMap.values())
       .map((item) => {
         const leit_total = item.leit_urb + item.leit_povoado + item.leit_rural;
         const indicador = leit_total > 0 ? (item.impedimentos / leit_total) * 100 : 0;
-
-        const somaUrbPov = item.leit_urb + item.leit_povoado;
-        const leiturasAPagar = somaUrbPov > 8000 ? (somaUrbPov - 8000) : 0;
-
-        const isPremiado = indicador <= 0.50;
-        const premiacao = isPremiado ? 'R$ 100,00' : 'N-OK';
-
-        const parte1 = leiturasAPagar * 0.15;
-        const parte2 = item.leit_rural * 1.50;
-        const valorPremiacao = premiacao === 'R$ 100,00' ? 100.00 : 0.00;
-        const valorCalculado = parte1 + parte2 + valorPremiacao;
-        const valorTotal = `R$ ${valorCalculado.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
         return {
-          ...item,
+          ciclo: item.ciclo,
+          matr: item.matr,
+          leit_urb: item.leit_urb,
+          leit_povoado: item.leit_povoado,
+          leit_rural: item.leit_rural,
+          leit_total,
+          impedimentos: item.impedimentos,
           indicador,
-          leiturasAPagar,
-          valorTotal,
         };
       })
-      .sort((a, b) => {
-        const cmpCiclo = a.ciclo.localeCompare(b.ciclo, undefined, { numeric: true });
-        if (cmpCiclo !== 0) return cmpCiclo;
-        const cmpAno = Number(a.ano || 0) - Number(b.ano || 0);
-        if (cmpAno !== 0) return cmpAno;
-        const ordA = MONTH_ORDER[a.mes.toUpperCase()] || 99;
-        const ordB = MONTH_ORDER[b.mes.toUpperCase()] || 99;
-        if (ordA !== ordB) return ordA - ordB;
-        const cmpMes = a.mes.localeCompare(b.mes, undefined, { numeric: true });
-        if (cmpMes !== 0) return cmpMes;
-        const cmpMatr = a.matr.localeCompare(b.matr, undefined, { numeric: true });
-        if (cmpMatr !== 0) return cmpMatr;
-        return a.razao.localeCompare(b.razao, undefined, { numeric: true });
+      .sort((a, b) => b.indicador - a.indicador);
+
+    if (rows.length === 0) return;
+
+    const totalUrb = rows.reduce((acc, r) => acc + r.leit_urb, 0);
+    const totalPovoado = rows.reduce((acc, r) => acc + r.leit_povoado, 0);
+    const totalRural = rows.reduce((acc, r) => acc + r.leit_rural, 0);
+    const totalLeit = rows.reduce((acc, r) => acc + r.leit_total, 0);
+    const totalImp = rows.reduce((acc, r) => acc + r.impedimentos, 0);
+    const totalIndicador = totalLeit > 0 ? (totalImp / totalLeit) * 100 : 0;
+
+    const ciclosTexto = filtroCiclo
+      ? filtroCiclo
+      : (Array.from(ciclosSet).sort().join(', ') || 'Todos');
+    const razoesTexto = Array.from(razoesSet)
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+      .join(', ') || '—';
+
+    const footerSentence = `Dados referente ao ciclo ${ciclosTexto} e aos Razões ${razoesTexto}`;
+
+    const cols = [
+      { label: 'CICLO', width: 230, align: 'left' as const },
+      { label: 'MATR', width: 100, align: 'left' as const },
+      { label: 'LEIT. URB', width: 115, align: 'right' as const },
+      { label: 'LEIT. POVOADO', width: 140, align: 'right' as const },
+      { label: 'LEIT. RURAL', width: 120, align: 'right' as const },
+      { label: 'LEIT. TOTAL', width: 120, align: 'right' as const },
+      { label: 'IMPEDIMENTOS', width: 130, align: 'right' as const },
+      { label: 'INDICADOR (%)', width: 130, align: 'right' as const },
+    ];
+
+    const paddingX = 28;
+    const tableWidth = cols.reduce((sum, c) => sum + c.width, 0);
+    const canvasWidth = tableWidth + paddingX * 2;
+    const headerBlockHeight = 82;
+    const rowHeight = 32;
+    const headerRowHeight = 36;
+    const tableHeight = headerRowHeight + (rows.length + 1) * rowHeight;
+
+    // Medir quebra de linha da frase final
+    const measureCanvas = document.createElement('canvas');
+    const measureCtx = measureCanvas.getContext('2d')!;
+    measureCtx.font = '600 13px Inter, Arial, sans-serif';
+    const words = footerSentence.split(' ');
+    const footerLines: string[] = [];
+    let currentLine = '';
+    words.forEach((word) => {
+      const testLine = currentLine ? `${currentLine} ${word}` : word;
+      if (measureCtx.measureText(testLine).width > tableWidth) {
+        if (currentLine) footerLines.push(currentLine);
+        currentLine = word;
+      } else {
+        currentLine = testLine;
+      }
+    });
+    if (currentLine) footerLines.push(currentLine);
+
+    const footerHeight = 28 + footerLines.length * 20 + 20;
+    const canvasHeight = headerBlockHeight + tableHeight + footerHeight;
+
+    const scale = 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvasWidth * scale;
+    canvas.height = canvasHeight * scale;
+    const ctx = canvas.getContext('2d')!;
+    ctx.scale(scale, scale);
+
+    // Fundo branco limpo para JPEG
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+    // Cabeçalho superior
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(0, 0, canvasWidth, 64);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 18px Inter, Arial, sans-serif';
+    ctx.fillText('SAL – Sistema de Análise de Leitura • Controle de Produção', paddingX, 28);
+
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = 'normal 12px Inter, Arial, sans-serif';
+    const now = new Date();
+    ctx.fillText(
+      `Resumo Total por Leiturista • Emissão: ${now.toLocaleString('pt-BR')}`,
+      paddingX,
+      48
+    );
+
+    const startY = headerBlockHeight;
+
+    // Desenha cabeçalho da tabela (Laranja Claro)
+    let curX = paddingX;
+    ctx.fillStyle = '#FCE4D6';
+    ctx.fillRect(paddingX, startY, tableWidth, headerRowHeight);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1;
+
+    cols.forEach((col) => {
+      ctx.strokeRect(curX, startY, col.width, headerRowHeight);
+      ctx.fillStyle = '#0F172A';
+      ctx.font = 'bold 11.5px Inter, Arial, sans-serif';
+      ctx.textAlign = col.align;
+      const textX = col.align === 'right' ? curX + col.width - 10 : curX + 10;
+      ctx.fillText(col.label, textX, startY + 22);
+      curX += col.width;
+    });
+
+    // Linhas de dados por leiturista
+    rows.forEach((r, idx) => {
+      const y = startY + headerRowHeight + idx * rowHeight;
+      ctx.fillStyle = idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC';
+      ctx.fillRect(paddingX, y, tableWidth, rowHeight);
+
+      const values = [
+        r.ciclo,
+        r.matr,
+        r.leit_urb.toLocaleString('pt-BR'),
+        r.leit_povoado.toLocaleString('pt-BR'),
+        r.leit_rural.toLocaleString('pt-BR'),
+        r.leit_total.toLocaleString('pt-BR'),
+        r.impedimentos.toLocaleString('pt-BR'),
+        `${r.indicador.toFixed(2).replace('.', ',')}%`,
+      ];
+
+      let x = paddingX;
+      cols.forEach((col, cIdx) => {
+        ctx.strokeStyle = '#94A3B8';
+        ctx.strokeRect(x, y, col.width, rowHeight);
+
+        if (cIdx === 7) {
+          ctx.fillStyle = r.indicador > 0.50 ? '#DC2626' : '#059669';
+          ctx.font = 'bold 11.5px Inter, Arial, sans-serif';
+        } else if (cIdx === 1 || cIdx === 5) {
+          ctx.fillStyle = '#0F172A';
+          ctx.font = 'bold 11.5px Inter, Arial, sans-serif';
+        } else {
+          ctx.fillStyle = '#1E293B';
+          ctx.font = 'normal 11.5px Inter, Arial, sans-serif';
+        }
+
+        ctx.textAlign = col.align;
+        const textX = col.align === 'right' ? x + col.width - 10 : x + 10;
+        ctx.fillText(values[cIdx], textX, y + 20);
+        x += col.width;
       });
+    });
 
-    if (groupedByRazao.length === 0) return;
+    // Linha TOTAL (Verde Claro)
+    const totalY = startY + headerRowHeight + rows.length * rowHeight;
+    ctx.fillStyle = '#E2EFDA';
+    ctx.fillRect(paddingX, totalY, tableWidth, rowHeight);
 
-    const headers = [
-      'CICLO',
-      'MES',
-      'ANO',
-      'MATR',
-      'RAZÃO',
-      'Leituras Urbanos',
-      'Leituras Povoado',
-      'Leituras Rural',
-      'Impedimentos',
-      'INFM',
-      'LEITURAS A PAGAR',
-      'VALOR TOTAL',
+    const totalValues = [
+      'TOTAL',
+      '',
+      totalUrb.toLocaleString('pt-BR'),
+      totalPovoado.toLocaleString('pt-BR'),
+      totalRural.toLocaleString('pt-BR'),
+      totalLeit.toLocaleString('pt-BR'),
+      totalImp.toLocaleString('pt-BR'),
+      `${totalIndicador.toFixed(2).replace('.', ',')}%`,
     ];
 
-    const dataRows = groupedByRazao.map((r) => [
-      r.ciclo,
-      r.mes,
-      r.ano,
-      r.matr,
-      r.razao,
-      r.leit_urb,
-      r.leit_povoado,
-      r.leit_rural,
-      r.impedimentos,
-      `${r.indicador.toFixed(2).replace('.', ',')}%`,
-      r.leiturasAPagar,
-      r.valorTotal,
-    ]);
+    let totalX = paddingX;
+    cols.forEach((col, cIdx) => {
+      ctx.strokeStyle = '#334155';
+      ctx.strokeRect(totalX, totalY, col.width, rowHeight);
+      ctx.fillStyle = cIdx === 7
+        ? (totalIndicador > 0.50 ? '#DC2626' : '#059669')
+        : '#0F172A';
+      ctx.font = 'bold 12px Inter, Arial, sans-serif';
+      ctx.textAlign = col.align;
+      const textX = col.align === 'right' ? totalX + col.width - 10 : totalX + 10;
+      ctx.fillText(totalValues[cIdx], textX, totalY + 20);
+      totalX += col.width;
+    });
 
-    const ws = XLSX.utils.aoa_to_sheet([headers, ...dataRows]);
-    ws['!cols'] = [
-      { wch: 24 },
-      { wch: 14 },
-      { wch: 8 },
-      { wch: 12 },
-      { wch: 10 },
-      { wch: 18 },
-      { wch: 18 },
-      { wch: 16 },
-      { wch: 15 },
-      { wch: 12 },
-      { wch: 18 },
-      { wch: 16 },
-    ];
+    // Frase dinâmica abaixo da imagem/tabela
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#1E293B';
+    ctx.font = '600 13px Inter, Arial, sans-serif';
+    footerLines.forEach((line, lIdx) => {
+      ctx.fillText(line, paddingX, totalY + rowHeight + 28 + lIdx * 20);
+    });
 
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Dados_Pagamentos_Razao');
-    XLSX.writeFile(wb, `SAL_Exportar_Dados_Pagamentos${cicloSlug}_${dateSlug}.xlsx`);
-  };
-
-  // Exportar PDF (apenas da aba que estiver aberta no momento)
-  const exportToPDF = () => {
-    if (activeTab === 'orientacoes') {
-      exportOrientacoesToPDF();
-      return;
-    }
-    if (groupedData.length === 0) return;
-
-    const dateSlug = new Date().toISOString().slice(0, 10);
+    const dateSlug = now.toISOString().slice(0, 10);
     const cicloSlug = filtroCiclo ? `_${filtroCiclo.replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
-
-    if (activeTab === 'quantidade') {
-      exportPdfReport({
-        title: 'Controle de Produção – Relação de Quantidade de Leitura',
-        subtitle: `Ciclo: ${filtroCiclo || 'Todos'} | Ano: ${filtroAno || 'Todos'} | Matrícula: ${filtroMatr || 'Todas'}`,
-        filters: `Base de agrupamento: CICLO | Total de registros: ${groupedData.length}`,
-        filename: `SAL_Quantidade_Leitura${cicloSlug}_${dateSlug}`,
-        orientation: 'landscape',
-        tables: [
-          {
-            title: 'Relação de Quantidade de Leitura',
-            headers: ['ANO', 'CICLO', 'MATR', 'LEIT. URB', 'LEIT. POVOADO', 'LEIT. RURAL', 'LEIT. TOTAL', 'IMPEDIMENTOS', 'INDICADOR'],
-            data: groupedData.map((r) => [
-              r.ano, r.ciclo, r.matr,
-              r.leit_urb, r.leit_povoado, r.leit_rural, r.leit_total,
-              r.impedimentos, `${r.indicador.toFixed(2).replace('.', ',')}%`
-            ]),
-          },
-        ],
-      });
-    } else if (activeTab === 'pagamentos') {
-      exportPdfReport({
-        title: 'Controle de Produção – Relação de Pagamentos',
-        subtitle: `Ciclo: ${filtroCiclo || 'Todos'} | Ano: ${filtroAno || 'Todos'} | Matrícula: ${filtroMatr || 'Todas'}`,
-        filters: `Base de agrupamento: CICLO | Total de registros: ${groupedData.length}`,
-        filename: `SAL_Relacao_Pagamentos${cicloSlug}_${dateSlug}`,
-        orientation: 'landscape',
-        tables: [
-          {
-            title: 'Relação de Pagamentos',
-            headers: ['ANO', 'CICLO', 'MATR', 'LEIT. RURAL', 'LEITURAS A PAGAR', 'PREMIAÇÃO', 'VALOR TOTAL'],
-            data: groupedData.map((r) => [
-              r.ano, r.ciclo, r.matr, r.leit_rural,
-              r.leiturasAPagar, r.premiacao, r.valorTotal
-            ]),
-          },
-        ],
-      });
-    }
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = `SAL_Controle_Producao_Leiturista${cicloSlug}_${dateSlug}.jpg`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   // Exportar Orientações em PDF
@@ -765,7 +1201,7 @@ export const ControleProducao: React.FC = () => {
   return (
     <div className="space-y-8 animate-fade-in text-slate-100 print:p-0 pb-12">
       {/* Título do menu no topo */}
-      <div className="border-b border-slate-800 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="border-b border-slate-800 pb-4">
         <div className="flex items-center gap-2.5">
           <div className="p-2 rounded-xl bg-blue-600/20 text-cyan-400 border border-blue-500/30">
             <TrendingUp className="w-6 h-6" />
@@ -779,15 +1215,6 @@ export const ControleProducao: React.FC = () => {
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={exportControleProducaoExcel}
-          disabled={filteredRecords.length === 0}
-          className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600/20 text-emerald-400 border border-emerald-600/30 hover:bg-emerald-600/30 disabled:opacity-40 disabled:cursor-not-allowed rounded-xl text-xs font-semibold transition-all cursor-pointer self-start sm:self-auto print:hidden"
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          Exportar Excel
-        </button>
       </div>
 
       {/* FILTROS NO TOPO: Ano, Ciclo, Matrícula */}
@@ -1131,28 +1558,32 @@ export const ControleProducao: React.FC = () => {
                   </>
                 ) : (
                   <>
-                    {activeTab === 'pagamentos' && (
-                      <button
-                        onClick={exportDadosPagamentosExcel}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-600/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-600/30 rounded-lg text-xs font-bold transition-all cursor-pointer shadow-sm"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        Exportar Dados
-                      </button>
-                    )}
                     <button
-                      onClick={exportToExcel}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600/20 text-emerald-400 border border-emerald-600/30 hover:bg-emerald-600/30 rounded-lg text-xs font-semibold transition-all cursor-pointer"
+                      type="button"
+                      onClick={exportControleProducaoExcel}
+                      disabled={filteredRecords.length === 0}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600/20 text-emerald-400 border border-emerald-600/30 hover:bg-emerald-600/30 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-xs font-semibold transition-all cursor-pointer"
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5" />
-                      Excel
+                      Exportar Dados completos
                     </button>
                     <button
-                      onClick={exportToPDF}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600/20 text-red-400 border border-red-600/30 hover:bg-red-600/30 rounded-lg text-xs font-semibold transition-all cursor-pointer"
+                      type="button"
+                      onClick={exportToExcel}
+                      disabled={groupedData.length === 0}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600/20 text-emerald-400 border border-emerald-600/30 hover:bg-emerald-600/30 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-xs font-semibold transition-all cursor-pointer"
                     >
-                      <FileText className="w-3.5 h-3.5" />
-                      PDF
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      Exportar Dados de pagamento
+                    </button>
+                    <button
+                      type="button"
+                      onClick={exportToJPEG}
+                      disabled={filteredRecords.length === 0}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-600/20 text-amber-300 border border-amber-500/40 hover:bg-amber-600/30 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-xs font-semibold transition-all cursor-pointer"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      JPEG
                     </button>
                   </>
                 )}
