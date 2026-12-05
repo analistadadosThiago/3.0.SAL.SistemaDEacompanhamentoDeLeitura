@@ -45,7 +45,7 @@ export const Layout: React.FC<LayoutProps> = ({
   onTabChange, 
   currentSection,
 }) => {
-  const { records, loading, reloadSupabaseData } = useData();
+  const { records, loading, error, isConfigured, reloadSupabaseData } = useData();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [time, setTime] = useState(new Date());
 
@@ -283,6 +283,11 @@ export const Layout: React.FC<LayoutProps> = ({
                 <span className="text-[11px] font-mono text-emerald-400 font-bold hidden md:inline">
                   ({records.length})
                 </span>
+                {!loading && !error && isConfigured && (
+                  <span className="text-[11px] font-semibold text-emerald-300 border-l border-slate-700 pl-2 whitespace-nowrap">
+                    banco comunicado
+                  </span>
+                )}
               </button>
             </div>
           </header>

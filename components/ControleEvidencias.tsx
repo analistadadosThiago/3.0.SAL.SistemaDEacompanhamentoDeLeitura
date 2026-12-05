@@ -12,7 +12,35 @@ import {
 import * as XLSX from 'xlsx';
 import { exportPdfReport } from '../utils/pdfExport';
 
+import { FieldRecord } from '../types';
+
 const PAGE_SIZE = 20;
+
+// Extrai instalações únicas (INSTALACAO) com digitacao >= 2 dentro do mesmo Ano/Mês
+function extractSolicitadasInstalacoes(rows: FieldRecord[]): FieldRecord[] {
+  const byInstalacao = new Map<string, FieldRecord>();
+
+  rows.forEach((r) => {
+    if (Number(r.digitacao) < 2) return;
+    const inst = String(r.instalacao || '').trim();
+    if (!inst) return;
+
+    const key = `${r.Ano}_${String(r.Mes || '').trim().toUpperCase()}_${inst}`;
+    const existing = byInstalacao.get(key);
+    if (!existing) {
+      byInstalacao.set(key, r);
+      return;
+    }
+
+    const existingFoto = String(existing.foto || '').trim().toUpperCase();
+    const currentFoto = String(r.foto || '').trim().toUpperCase();
+    if (existingFoto !== 'OK' && currentFoto === 'OK') {
+      byInstalacao.set(key, r);
+    }
+  });
+
+  return Array.from(byInstalacao.values());
+}
 
 export const ControleEvidencias: React.FC = () => {
   const { records, opcoesAnos, opcoesMeses, opcoesMatriculas } = useData();
@@ -72,16 +100,18 @@ export const ControleEvidencias: React.FC = () => {
     });
   }, [records, hasGenerated, filtroAno, filtroMes, filtroMatr, filtroUlDe, filtroUlPara]);
 
+  // Base de instalações solicitadas (INSTALACAO únicas com digitacao >= 2)
+  const solicitadasBase = useMemo(() => {
+    return extractSolicitadasInstalacoes(filteredBase);
+  }, [filteredBase]);
+
   // Totais Gerais (Cards Superiores)
   const totaisGerais = useMemo(() => {
     let solicitadas = 0;
     let realizadas = 0;
     let nao_realizadas = 0;
 
-    filteredBase.forEach((r) => {
-      const isSolicitada = Number(r.digitacao) >= 2;
-      if (!isSolicitada) return;
-
+    solicitadasBase.forEach((r) => {
       solicitadas += 1;
       const fotoVal = String(r.foto || '').trim().toUpperCase();
       if (fotoVal === 'OK') {
@@ -94,7 +124,7 @@ export const ControleEvidencias: React.FC = () => {
     const indicador = solicitadas > 0 ? (realizadas / solicitadas) * 100 : 0;
 
     return { solicitadas, realizadas, nao_realizadas, indicador };
-  }, [filteredBase]);
+  }, [solicitadasBase]);
 
   // RELATÓRIO GERAL (por Razão)
   const reportGeralPorRazao = useMemo(() => {
@@ -110,10 +140,7 @@ export const ControleEvidencias: React.FC = () => {
       rural: number;
     }>();
 
-    filteredBase.forEach((r) => {
-      const isSolicitada = Number(r.digitacao) >= 2;
-      if (!isSolicitada) return;
-
+    solicitadasBase.forEach((r) => {
       const rz = String(r.rz || '01').padStart(2, '0');
       if (!map.has(rz)) {
         map.set(rz, {
@@ -153,7 +180,7 @@ export const ControleEvidencias: React.FC = () => {
         indicador,
       };
     }).sort((a, b) => b.indicador - a.indicador);
-  }, [filteredBase]);
+  }, [solicitadasBase]);
 
   // Somatório consolidado do Relatório Geral
   const consolidadoGeral = useMemo(() => {
@@ -190,10 +217,7 @@ export const ControleEvidencias: React.FC = () => {
       nao_realizadas: number;
     }>();
 
-    filteredBase.forEach((r) => {
-      const isSolicitada = Number(r.digitacao) >= 2;
-      if (!isSolicitada) return;
-
+    solicitadasBase.forEach((r) => {
       const matr = String(r.matr || 'SEM_MATR').trim();
       const rz = String(r.rz || '01').padStart(2, '0');
       const key = `${r.Ano}_${r.Mes}_${rz}_${matr}`;
@@ -229,7 +253,7 @@ export const ControleEvidencias: React.FC = () => {
         };
       })
       .sort((a, b) => b.solicitadas - a.solicitadas);
-  }, [filteredBase]);
+  }, [solicitadasBase]);
 
   const handleGerar = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -256,20 +280,21 @@ export const ControleEvidencias: React.FC = () => {
       nao_realizadas: number;
     }>();
 
-    records.forEach((r) => {
-      if (String(r.Ano) !== filtroAno) return;
-      if (String(r.Mes).trim().toUpperCase() !== filtroMes.trim().toUpperCase()) return;
-      if (filtroMatr && String(r.matr).trim() !== filtroMatr.trim()) return;
+    const filteredForAlert = records.filter((r) => {
+      if (String(r.Ano) !== filtroAno) return false;
+      if (String(r.Mes).trim().toUpperCase() !== filtroMes.trim().toUpperCase()) return false;
+      if (filtroMatr && String(r.matr).trim() !== filtroMatr.trim()) return false;
 
       if (ulDeNum !== null || ulParaNum !== null) {
         const rzUl = Number(r.rz_ul_lv) || 0;
-        if (ulDeNum !== null && rzUl < ulDeNum) return;
-        if (ulParaNum !== null && rzUl > ulParaNum) return;
+        if (ulDeNum !== null && rzUl < ulDeNum) return false;
+        if (ulParaNum !== null && rzUl > ulParaNum) return false;
       }
 
-      const isSolicitada = Number(r.digitacao) >= 2;
-      if (!isSolicitada) return;
+      return true;
+    });
 
+    extractSolicitadasInstalacoes(filteredForAlert).forEach((r) => {
       const matr = String(r.matr || 'SEM_MATR').trim();
       const rz = String(r.rz || '01').padStart(2, '0');
       const key = `${r.Ano}_${r.Mes}_${rz}_${matr}`;
@@ -351,10 +376,7 @@ export const ControleEvidencias: React.FC = () => {
       matrNaoRealizadasMap: Map<string, number>;
     }>();
 
-    filteredBase.forEach((r) => {
-      const isSolicitada = Number(r.digitacao) >= 2;
-      if (!isSolicitada) return;
-
+    solicitadasBase.forEach((r) => {
       const rz = String(r.rz || '01').padStart(2, '0');
       const matr = String(r.matr || 'SEM_MATR').trim();
       const fotoVal = String(r.foto || '').trim().toUpperCase();
@@ -391,7 +413,7 @@ export const ControleEvidencias: React.FC = () => {
           .sort((a, b) => b.qtd - a.qtd),
       }))
       .sort((a, b) => (b.realizadas + b.nao_realizadas) - (a.realizadas + a.nao_realizadas));
-  }, [filteredBase]);
+  }, [solicitadasBase]);
 
   // GRÁFICO: "Relação de dados por matrícula" - filtrados pela coluna INDICADOR e ordenados de forma decrescente
   const chartDataMatricula = useMemo(() => {
