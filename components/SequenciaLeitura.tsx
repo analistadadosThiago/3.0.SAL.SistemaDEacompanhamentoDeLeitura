@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useData } from '../context/DataContext';
+import { MONTH_ORDER } from '../types';
 import { 
   GitCommit, PlayCircle, RotateCcw, FileSpreadsheet, FileText,
   ChevronLeft, ChevronRight, Search, Compass, CheckCircle2
@@ -9,6 +10,16 @@ import { exportPdfReport } from '../utils/pdfExport';
 import { parseDateParts, matchDate } from './ControleHorario';
 
 const PAGE_SIZE = 25;
+
+function formatMesAno(mes: string, ano: number): string {
+  const mesClean = String(mes || '').trim();
+  const mesNum = MONTH_ORDER[mesClean.toUpperCase()];
+  const mm = mesNum
+    ? String(mesNum).padStart(2, '0')
+    : (/^\d{1,2}$/.test(mesClean) ? mesClean.padStart(2, '0') : mesClean);
+  const aaaa = ano ? String(ano).trim() : '';
+  return mm && aaaa ? `${mm}/${aaaa}` : (mm || aaaa || '—');
+}
 
 function parseTimeToSeconds(timeStr: string): number {
   if (!timeStr) return 0;
@@ -161,19 +172,19 @@ export const SequenciaLeitura: React.FC = () => {
     ];
 
     const headers = [
-      'MES', 'ANO', 'RAZÃO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 'REGISTRO', 'LEITURA', 'MATR', 'HORA', 'DATA'
+      'MÊS/ANO', 'RAZÃO', 'UL', 'MATR', 'INSTALAÇÃO', 'MEDIDOR', 'REGISTRO', 'ENDEREÇO', 'LEITURA', 'HORA', 'DATA'
     ];
 
     const dataRows = sequenciaData.map((r) => [
-      r.Mes,
-      r.Ano,
+      formatMesAno(r.Mes, r.Ano),
       r.rz,
       r.rz_ul_lv,
+      r.matr,
       r.instalacao,
       r.medidor,
       r.reg,
+      r.endereco,
       r.l_atual,
-      r.matr,
       r.hora_original,
       r.data_original
     ]);
@@ -191,17 +202,17 @@ export const SequenciaLeitura: React.FC = () => {
     exportPdfReport({
       title: 'Relatório: 4.2. Sequência de Leitura',
       subtitle: resumoFiltrosTexto,
-      headers: ['MES', 'ANO', 'RAZÃO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 'REG', 'LEITURA', 'MATR', 'HORA', 'DATA'],
+      headers: ['MÊS/ANO', 'RAZÃO', 'UL', 'MATR', 'INSTALAÇÃO', 'MEDIDOR', 'REGISTRO', 'ENDEREÇO', 'LEITURA', 'HORA', 'DATA'],
       rows: sequenciaData.map((r) => [
-        r.Mes,
-        r.Ano,
+        formatMesAno(r.Mes, r.Ano),
         r.rz,
         r.rz_ul_lv || '',
+        r.matr,
         r.instalacao,
         r.medidor,
         r.reg || '',
+        r.endereco || '',
         r.l_atual,
-        r.matr,
         r.hora_original,
         r.data_original
       ]),
@@ -424,16 +435,15 @@ export const SequenciaLeitura: React.FC = () => {
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-[#0b0f19] text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-800">
                   <tr>
-                    <th className="py-3 px-3.5 whitespace-nowrap">ORDEM</th>
-                    <th className="py-3 px-3.5 whitespace-nowrap">MES</th>
-                    <th className="py-3 px-3.5 whitespace-nowrap">ANO</th>
+                    <th className="py-3 px-3.5 whitespace-nowrap">MÊS/ANO</th>
                     <th className="py-3 px-3.5 whitespace-nowrap">RAZÃO</th>
                     <th className="py-3 px-3.5 whitespace-nowrap">UL</th>
+                    <th className="py-3 px-3.5 whitespace-nowrap">MATR</th>
                     <th className="py-3 px-3.5 whitespace-nowrap">INSTALAÇÃO</th>
                     <th className="py-3 px-3.5 whitespace-nowrap">MEDIDOR</th>
                     <th className="py-3 px-3.5 whitespace-nowrap">REGISTRO</th>
+                    <th className="py-3 px-3.5 whitespace-nowrap">ENDEREÇO</th>
                     <th className="py-3 px-3.5 whitespace-nowrap text-right">LEITURA</th>
-                    <th className="py-3 px-3.5 whitespace-nowrap">MATR</th>
                     <th className="py-3 px-3.5 whitespace-nowrap">HORA</th>
                     <th className="py-3 px-3.5 whitespace-nowrap">DATA</th>
                   </tr>
@@ -453,36 +463,27 @@ export const SequenciaLeitura: React.FC = () => {
 
                     return (
                       <tr key={globalIdx} className={rowStyle}>
-                        <td className="py-2.5 px-3.5 font-mono text-[11px] whitespace-nowrap">
-                          {isTargetAlvo ? (
-                            <span className="px-2 py-0.5 rounded bg-emerald-500 text-black font-black uppercase text-[10px] tracking-wide">
-                              ★ ALVO #{globalIdx + 1}
-                            </span>
-                          ) : isNeighbor ? (
-                            <span className="px-2 py-0.5 rounded bg-emerald-900/60 text-emerald-300 border border-emerald-700/50 font-bold text-[10px]">
-                              {globalIdx < targetIndex ? 'Vizinho -1' : 'Vizinho +1'} (#{globalIdx + 1})
-                            </span>
-                          ) : (
-                            <span className="text-slate-500">#{globalIdx + 1}</span>
-                          )}
+                        <td className="py-2.5 px-3.5 font-mono font-medium text-slate-200 whitespace-nowrap">
+                          {formatMesAno(row.Mes, row.Ano)}
                         </td>
-                        <td className="py-2.5 px-3.5 font-sans font-medium text-slate-200">{row.Mes}</td>
-                        <td className="py-2.5 px-3.5 text-slate-300">{row.Ano}</td>
                         <td className="py-2.5 px-3.5 font-bold text-white">{String(row.rz).padStart(2, '0')}</td>
                         <td className="py-2.5 px-3.5 text-blue-400 font-bold">{row.rz_ul_lv}</td>
+                        <td className="py-2.5 px-3.5 text-slate-300">{row.matr}</td>
                         {/* Instalação em seu formato original, com pontos e traços rigorosamente mantidos */}
-                        <td className="py-2.5 px-3.5 font-bold text-cyan-300">{row.instalacao || '—'}</td>
-                        <td className="py-2.5 px-3.5 text-slate-200">{row.medidor}</td>
+                        <td className="py-2.5 px-3.5 font-bold text-cyan-300 whitespace-nowrap">{row.instalacao || '—'}</td>
+                        <td className="py-2.5 px-3.5 text-slate-200 whitespace-nowrap">{row.medidor}</td>
                         <td className="py-2.5 px-3.5 text-slate-400">{row.reg}</td>
+                        <td className="py-2.5 px-3.5 font-sans text-slate-300 min-w-[220px]" title={row.endereco}>
+                          {row.endereco || '—'}
+                        </td>
                         <td className="py-2.5 px-3.5 text-right font-bold text-emerald-400">
                           {Number(row.l_atual).toLocaleString('pt-BR')}
                         </td>
-                        <td className="py-2.5 px-3.5 text-slate-300">{row.matr}</td>
                         {/* HORA e DATA no formato original da base de dados */}
-                        <td className="py-2.5 px-3.5 text-amber-300 font-bold">
+                        <td className="py-2.5 px-3.5 text-amber-300 font-bold whitespace-nowrap">
                           {row.hora_original || '—'}
                         </td>
-                        <td className="py-2.5 px-3.5 text-slate-300 font-sans">
+                        <td className="py-2.5 px-3.5 text-slate-300 font-sans whitespace-nowrap">
                           {row.data_original || '—'}
                         </td>
                       </tr>
@@ -490,7 +491,7 @@ export const SequenciaLeitura: React.FC = () => {
                   })}
                   {paginatedData.length === 0 && (
                     <tr>
-                      <td colSpan={12} className="py-8 text-center text-slate-500 font-sans">
+                      <td colSpan={11} className="py-8 text-center text-slate-500 font-sans">
                         Nenhum registro encontrado para os filtros selecionados.
                       </td>
                     </tr>
