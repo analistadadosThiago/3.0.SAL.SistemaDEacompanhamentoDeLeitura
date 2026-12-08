@@ -123,7 +123,7 @@ export const Dashboard: React.FC = () => {
           .sort((a, b) => b.qtd - a.qtd);
 
         return {
-          name: `Razão ${item.razao}`,
+          name: item.razao,
           key: item.razao,
           razao: item.razao,
           impedimentos: item.impedimentos,
@@ -585,7 +585,7 @@ export const Dashboard: React.FC = () => {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={activeChartData}
-                margin={{ top: 25, right: 30, left: 10, bottom: 20 }}
+                margin={{ top: 25, right: 20, left: 20, bottom: 20 }}
                 onClick={(e: any) => {
                   if (e && e.activePayload && e.activePayload[0]) {
                     const item = e.activePayload[0].payload;
@@ -596,16 +596,13 @@ export const Dashboard: React.FC = () => {
                 <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
                 <XAxis
                   dataKey="name"
+                  interval={0}
                   stroke="#6b7280"
                   tickLine={false}
                   tick={{ fill: '#9ca3af', fontSize: 11, fontWeight: '600' }}
                   dy={10}
                 />
-                <YAxis
-                  stroke="#6b7280"
-                  tickLine={false}
-                  tick={{ fill: '#9ca3af', fontSize: 11 }}
-                />
+                <YAxis hide />
                 <RechartsTooltip
                   cursor={{ fill: 'rgba(255, 255, 255, 0.05)' }}
                   content={({ active, payload }) => {
@@ -615,7 +612,9 @@ export const Dashboard: React.FC = () => {
                       return (
                         <div className="bg-[#0b0f19] border border-slate-700 p-4 rounded-xl shadow-2xl text-xs space-y-2 min-w-[260px] max-w-[320px]">
                           <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                            <span className="font-bold text-white text-sm">{data.name}</span>
+                            <span className="font-bold text-white text-sm">
+                              {data.razao ? `Razão ${data.razao}` : data.name}
+                            </span>
                             <span className="px-2 py-0.5 rounded bg-red-500/20 text-red-400 font-bold font-mono">
                               {data.impedimentos} impedimentos
                             </span>

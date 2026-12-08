@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useData } from '../context/DataContext';
-import { EXTENDED_IMPEDIMENTO_CODES, FieldRecord } from '../types';
+import { EXTENDED_IMPEDIMENTO_CODES, MONTH_ORDER } from '../types';
 import { 
   PlayCircle, RotateCcw, FileSpreadsheet, FileText,
   ChevronLeft, ChevronRight, AlertTriangle, X,
@@ -15,6 +15,19 @@ import { exportPdfReport } from '../utils/pdfExport';
 
 const EXTENDED_CODES_SET = new Set(EXTENDED_IMPEDIMENTO_CODES);
 const PAGE_SIZE = 20;
+
+const formatAnoMes = (mes: string | number, ano: string | number): string => {
+  const mesStr = String(mes || '').trim();
+  const monthNum = MONTH_ORDER[mesStr.toUpperCase()];
+  let mm = mesStr;
+  if (monthNum) {
+    mm = String(monthNum).padStart(2, '0');
+  } else if (/^\d{1,2}$/.test(mesStr)) {
+    mm = mesStr.padStart(2, '0');
+  }
+  const yyyy = String(ano || '').trim();
+  return mm && yyyy ? `${mm}/${yyyy}` : mm || yyyy || '—';
+};
 
 export const ControleLeiturista: React.FC = () => {
   const { records, opcoesAnos, opcoesMeses, opcoesMatriculas } = useData();
@@ -178,15 +191,15 @@ export const ControleLeiturista: React.FC = () => {
     return impedimentosGeralRecords.filter((r) => String(r.nl || '').trim() === filtroNlGeral.trim());
   }, [impedimentosGeralRecords, filtroNlGeral]);
 
-  // Agrupamento por Matrícula
+  // Agrupamento por Matrícula (soma consolidada por Ano, Mês, Razão e Matrícula)
   const groupedData = useMemo(() => {
     if (!hasGenerated) return [];
 
     const map = new Map<string, {
       ano: number;
       mes: string;
+      ano_mes: string;
       razao: string;
-      ul: string;
       matr: string;
       leit_urb: number;
       leit_povoado: number;
@@ -195,14 +208,17 @@ export const ControleLeiturista: React.FC = () => {
     }>();
 
     rawFilteredRecords.forEach((r) => {
-      const key = `${r.Ano}-${r.Mes}-${r.rz}-${r.rz_ul_lv}-${r.matr}`;
+      const rzPad = String(r.rz || '01').padStart(2, '0');
+      const matrTrim = String(r.matr || '').trim();
+      const mesUpper = String(r.Mes || '').trim().toUpperCase();
+      const key = `${r.Ano}-${mesUpper}-${rzPad}-${matrTrim}`;
       if (!map.has(key)) {
         map.set(key, {
           ano: r.Ano,
           mes: r.Mes,
-          razao: String(r.rz).padStart(2, '0'),
-          ul: String(r.rz_ul_lv),
-          matr: String(r.matr || '').trim(),
+          ano_mes: formatAnoMes(r.Mes, r.Ano),
+          razao: rzPad,
+          matr: matrTrim,
           leit_urb: 0,
           leit_povoado: 0,
           leit_rural: 0,
@@ -404,19 +420,29 @@ export const ControleLeiturista: React.FC = () => {
 
     // Sheet 1: Relação por Matrícula
     const headersMatr = [
-      'ANO', 'MES', 'RAZAO', 'UL', 'MATR', 'LEIT. URB', 'LEIT. POVOADO',
-      'LEIT. RURAL', 'LEIT. TOTAL', 'IMPEDIMENTOS', 'INDICADOR (%)'
+      'ANO/MÊS', 'RAZAO', 'MATR', 'LEIT. URB', 'LEIT. POVOADO',
+      'LEIT. RURAL', 'LEIT. TOTAL', 'IMPEDIMENTOS', 'INDICADOR'
     ];
     const dataRowsMatr = groupedData.map((r) => [
-      r.ano, r.mes, r.razao, r.ul, r.matr, r.leit_urb, r.leit_povoado,
-      r.leit_rural, r.leit_total, r.impedimentos, `${r.indicador.toFixed(2)}%`
+      r.ano_mes, r.razao, r.matr, r.leit_urb, r.leit_povoado,
+      r.leit_rural, r.leit_total, r.impedimentos, `${r.indicador.toFixed(2).replace('.', ',')}%`
     ]);
     const wsMatr = XLSX.utils.aoa_to_sheet([...titleRows, headersMatr, ...dataRowsMatr]);
 
-    // Sheet 2: Relação de impedimentos Geral (ANO, MES, RAZAO, UL, TIPO, NL, DATA, HORA, ENDERECO)
-    const headersGeral = ['ANO', 'MES', 'RAZAO', 'UL', 'TIPO', 'NL', 'DATA', 'HORA', 'ENDERECO'];
+    // Sheet 2: Relação de impedimentos Geral (ANO/MÊS, RAZAO, UL, INSTALAÇÃO, MEDIDOR, REG, MATR, NL, ENDEREÇO, DATA, HORA)
+    const headersGeral = ['ANO/MÊS', 'RAZAO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 'REG', 'MATR', 'NL', 'ENDEREÇO', 'DATA', 'HORA'];
     const dataRowsGeral = impedimentosGeralRecords.map((r) => [
-      r.Ano, r.Mes, r.rz, r.rz_ul_lv, r.tipo, r.nl, r.data_original, r.hora_original, r.endereco
+      formatAnoMes(r.Mes, r.Ano),
+      String(r.rz || '').padStart(2, '0'),
+      r.rz_ul_lv,
+      r.instalacao,
+      r.medidor,
+      r.reg,
+      r.matr,
+      r.nl,
+      r.endereco,
+      r.data_original,
+      r.hora_original
     ]);
     const wsGeral = XLSX.utils.aoa_to_sheet([...titleRows, headersGeral, ...dataRowsGeral]);
 
@@ -440,18 +466,28 @@ export const ControleLeiturista: React.FC = () => {
         {
           title: 'Relação por Matrícula (Consolidado)',
           headers: [
-            'ANO', 'MES', 'RAZAO', 'UL', 'MATR', 'URB', 'POV', 'RUR', 'TOTAL', 'IMP', 'INDICADOR'
+            'ANO/MÊS', 'RAZAO', 'MATR', 'LEIT. URB', 'LEIT. POVOADO', 'LEIT. RURAL', 'LEIT. TOTAL', 'IMPEDIMENTOS', 'INDICADOR'
           ],
           data: groupedData.map((r) => [
-            r.ano, r.mes, r.razao, r.ul, r.matr, r.leit_urb, r.leit_povoado,
-            r.leit_rural, r.leit_total, r.impedimentos, `${r.indicador.toFixed(2)}%`
+            r.ano_mes, r.razao, r.matr, r.leit_urb, r.leit_povoado,
+            r.leit_rural, r.leit_total, r.impedimentos, `${r.indicador.toFixed(2).replace('.', ',')}%`
           ]),
         },
         {
           title: 'Relação de Impedimentos Geral (Ocorrências em Campo)',
-          headers: ['ANO', 'MES', 'RAZAO', 'UL', 'TIPO', 'NL', 'DATA', 'HORA', 'ENDEREÇO'],
+          headers: ['ANO/MÊS', 'RAZAO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 'REG', 'MATR', 'NL', 'ENDEREÇO', 'DATA', 'HORA'],
           data: impedimentosGeralRecords.map((r) => [
-            r.Ano, r.Mes, r.rz, r.rz_ul_lv, r.tipo, r.nl, r.data_original, r.hora_original, r.endereco || '—'
+            formatAnoMes(r.Mes, r.Ano),
+            String(r.rz || '').padStart(2, '0'),
+            r.rz_ul_lv,
+            r.instalacao || '—',
+            r.medidor || '—',
+            r.reg || '—',
+            r.matr || '—',
+            r.nl,
+            r.endereco || '—',
+            r.data_original || '—',
+            r.hora_original || '—'
           ]),
         },
       ],
@@ -761,6 +797,20 @@ export const ControleLeiturista: React.FC = () => {
                 Taxa INFM consolidada
               </p>
             </div>
+
+            {/* CARD TOTAL DE LEITURA (ABAIXO DOS 3 PRIMEIROS CARDS) */}
+            <div className="sm:col-span-2 lg:col-span-3 bg-[#111827] border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col justify-between">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">TOTAL DE LEITURA</span>
+                <div className="p-2 bg-cyan-500/10 border border-cyan-500/20 rounded-xl text-cyan-400">
+                  <Layers className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="text-2xl font-extrabold text-white font-mono tabular-nums">
+                {topCardsData.totalLeit.toLocaleString('pt-BR')}
+              </div>
+              <p className="text-[10px] text-slate-400 mt-1">Total de Leituras</p>
+            </div>
           </div>
 
           {/* GRÁFICO VERTICAL COM ABAS: GERAL E POR TIPO */}
@@ -813,21 +863,18 @@ export const ControleLeiturista: React.FC = () => {
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart
                       data={chartDataCodigosNl}
-                      margin={{ top: 25, right: 30, left: 10, bottom: 20 }}
+                      margin={{ top: 25, right: 20, left: 20, bottom: 20 }}
                     >
                       <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
                       <XAxis
-                        dataKey="codigo"
+                        dataKey="codigoNum"
+                        interval={0}
                         stroke="#6b7280"
                         tickLine={false}
                         tick={{ fill: '#9ca3af', fontSize: 11, fontWeight: '600' }}
                         dy={10}
                       />
-                      <YAxis
-                        stroke="#6b7280"
-                        tickLine={false}
-                        tick={{ fill: '#9ca3af', fontSize: 11 }}
-                      />
+                      <YAxis hide />
                       <RechartsTooltip
                         cursor={{ fill: 'rgba(255, 255, 255, 0.05)' }}
                         content={({ active, payload }) => {
@@ -1059,8 +1106,7 @@ export const ControleLeiturista: React.FC = () => {
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-[#0b0f19] text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-800">
                       <tr>
-                        <th className="py-3 px-3.5 whitespace-nowrap">ANO</th>
-                        <th className="py-3 px-3.5 whitespace-nowrap">MES</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">ANO/MÊS</th>
                         <th className="py-3 px-3.5 whitespace-nowrap">RAZAO</th>
                         <th className="py-3 px-3.5 whitespace-nowrap">MATR</th>
                         <th className="py-3 px-3.5 whitespace-nowrap text-right">LEIT. URB</th>
@@ -1071,30 +1117,25 @@ export const ControleLeiturista: React.FC = () => {
                         <th className="py-3 px-3.5 whitespace-nowrap text-right">INDICADOR</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800 font-mono tabular-nums">
+                    <tbody className="divide-y divide-slate-800 font-mono tabular-nums text-slate-200">
                       {paginatedMatrData.map((row, idx) => (
                         <tr key={idx} className="hover:bg-slate-800/40 transition-colors">
-                          <td className="py-2.5 px-3.5 text-slate-300">{row.ano}</td>
-                          <td className="py-2.5 px-3.5 text-slate-200 font-sans font-medium">{row.mes}</td>
-                          <td className="py-2.5 px-3.5 text-white font-bold">{row.razao}</td>
-                          <td className="py-2.5 px-3.5 text-cyan-300 font-bold">{row.matr}</td>
-                          <td className="py-2.5 px-3.5 text-right text-slate-300">{row.leit_urb}</td>
-                          <td className="py-2.5 px-3.5 text-right text-slate-300">{row.leit_povoado}</td>
-                          <td className="py-2.5 px-3.5 text-right text-slate-300">{row.leit_rural}</td>
-                          <td className="py-2.5 px-3.5 text-right text-white font-bold">{row.leit_total}</td>
-                          <td className="py-2.5 px-3.5 text-right font-bold text-red-400">{row.impedimentos}</td>
-                          <td
-                            className={`py-2.5 px-3.5 text-right font-bold ${
-                              row.indicador > 0.50 ? 'text-red-400 font-black' : 'text-emerald-400'
-                            }`}
-                          >
+                          <td className="py-2.5 px-3.5 text-slate-200">{row.ano_mes}</td>
+                          <td className="py-2.5 px-3.5 text-slate-200">{row.razao}</td>
+                          <td className="py-2.5 px-3.5 text-slate-200">{row.matr}</td>
+                          <td className="py-2.5 px-3.5 text-right text-slate-200">{row.leit_urb}</td>
+                          <td className="py-2.5 px-3.5 text-right text-slate-200">{row.leit_povoado}</td>
+                          <td className="py-2.5 px-3.5 text-right text-slate-200">{row.leit_rural}</td>
+                          <td className="py-2.5 px-3.5 text-right text-slate-200">{row.leit_total}</td>
+                          <td className="py-2.5 px-3.5 text-right text-slate-200">{row.impedimentos}</td>
+                          <td className="py-2.5 px-3.5 text-right text-slate-200">
                             {row.indicador.toFixed(2).replace('.', ',')}%
                           </td>
                         </tr>
                       ))}
                       {paginatedMatrData.length === 0 && (
                         <tr>
-                          <td colSpan={10} className="py-8 text-center text-slate-500 font-sans">
+                          <td colSpan={9} className="py-8 text-center text-slate-500 font-sans">
                             Nenhum registro encontrado para os filtros selecionados.
                           </td>
                         </tr>
@@ -1161,40 +1202,40 @@ export const ControleLeiturista: React.FC = () => {
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-[#0b0f19] text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-800">
                       <tr>
-                        <th className="py-3 px-3.5 whitespace-nowrap">ANO</th>
-                        <th className="py-3 px-3.5 whitespace-nowrap">MES</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">ANO/MÊS</th>
                         <th className="py-3 px-3.5 whitespace-nowrap">RAZAO</th>
                         <th className="py-3 px-3.5 whitespace-nowrap">UL</th>
-                        <th className="py-3 px-3.5 whitespace-nowrap">TIPO</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">INSTALAÇÃO</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">MEDIDOR</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">REG</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">MATR</th>
                         <th className="py-3 px-3.5 whitespace-nowrap text-center">NL</th>
+                        <th className="py-3 px-3.5 whitespace-nowrap">ENDEREÇO</th>
                         <th className="py-3 px-3.5 whitespace-nowrap">DATA</th>
                         <th className="py-3 px-3.5 whitespace-nowrap">HORA</th>
-                        <th className="py-3 px-3.5 whitespace-nowrap">ENDEREÇO</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800 font-mono tabular-nums">
+                    <tbody className="divide-y divide-slate-800 font-mono tabular-nums text-slate-200">
                       {paginatedGeralData.map((row, idx) => (
                         <tr key={idx} className="hover:bg-slate-800/40 transition-colors">
-                          <td className="py-2.5 px-3.5 text-slate-300">{row.Ano}</td>
-                          <td className="py-2.5 px-3.5 text-slate-200 font-sans font-medium">{row.Mes}</td>
-                          <td className="py-2.5 px-3.5 text-white font-bold">{String(row.rz).padStart(2, '0')}</td>
-                          <td className="py-2.5 px-3.5 text-cyan-400 font-bold">{row.rz_ul_lv}</td>
-                          <td className="py-2.5 px-3.5 text-slate-300 font-sans">{row.tipo || '—'}</td>
-                          <td className="py-2.5 px-3.5 text-center">
-                            <span className="px-2 py-0.5 rounded text-xs font-bold bg-red-500/20 text-red-400 border border-red-500/30">
-                              {row.nl}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3.5 text-slate-300">{row.data_original || '—'}</td>
-                          <td className="py-2.5 px-3.5 text-slate-300">{row.hora_original || '—'}</td>
-                          <td className="py-2.5 px-3.5 font-sans text-slate-300 max-w-[280px] truncate" title={row.endereco}>
+                          <td className="py-2.5 px-3.5 text-slate-200">{formatAnoMes(row.Mes, row.Ano)}</td>
+                          <td className="py-2.5 px-3.5 text-slate-200">{String(row.rz || '').padStart(2, '0')}</td>
+                          <td className="py-2.5 px-3.5 text-slate-200">{row.rz_ul_lv}</td>
+                          <td className="py-2.5 px-3.5 text-slate-200">{row.instalacao || '—'}</td>
+                          <td className="py-2.5 px-3.5 text-slate-200">{row.medidor || '—'}</td>
+                          <td className="py-2.5 px-3.5 text-slate-200">{row.reg || '—'}</td>
+                          <td className="py-2.5 px-3.5 text-slate-200">{row.matr || '—'}</td>
+                          <td className="py-2.5 px-3.5 text-center text-slate-200">{row.nl || '—'}</td>
+                          <td className="py-2.5 px-3.5 font-sans text-slate-200 max-w-[280px] truncate" title={row.endereco}>
                             {row.endereco || '—'}
                           </td>
+                          <td className="py-2.5 px-3.5 text-slate-200">{row.data_original || '—'}</td>
+                          <td className="py-2.5 px-3.5 text-slate-200">{row.hora_original || '—'}</td>
                         </tr>
                       ))}
                       {paginatedGeralData.length === 0 && (
                         <tr>
-                          <td colSpan={9} className="py-8 text-center text-slate-500 font-sans">
+                          <td colSpan={11} className="py-8 text-center text-slate-500 font-sans">
                             Nenhum registro de impedimento encontrado.
                           </td>
                         </tr>

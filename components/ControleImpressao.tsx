@@ -1,13 +1,27 @@
 import React, { useState, useMemo } from 'react';
 import { useData } from '../context/DataContext';
+import { MONTH_ORDER } from '../types';
 import { 
   Printer, PlayCircle, RotateCcw, FileSpreadsheet, FileText,
-  ChevronLeft, ChevronRight, Layers, Search, ExternalLink, AlertTriangle, X
+  ChevronLeft, ChevronRight, Layers, Search, AlertTriangle, X
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { exportPdfReport } from '../utils/pdfExport';
 
 const PAGE_SIZE = 20;
+
+const formatAnoMes = (mes: string | number, ano: string | number): string => {
+  const mesStr = String(mes || '').trim();
+  const monthNum = MONTH_ORDER[mesStr.toUpperCase()];
+  let mm = mesStr;
+  if (monthNum) {
+    mm = String(monthNum).padStart(2, '0');
+  } else if (/^\d{1,2}$/.test(mesStr)) {
+    mm = mesStr.padStart(2, '0');
+  }
+  const yyyy = String(ano || '').trim();
+  return mm && yyyy ? `${mm}/${yyyy}` : mm || yyyy || '—';
+};
 
 export const ControleImpressao: React.FC = () => {
   const { records, opcoesAnos, opcoesMeses, opcoesRazoes, opcoesMatriculas } = useData();
@@ -246,12 +260,12 @@ export const ControleImpressao: React.FC = () => {
     const quantData = relacaoQuantitativa.map(q => [q.razao, q.motivo, q.quantidade, q.indicador]);
     const wsQuant = XLSX.utils.aoa_to_sheet([...titleRows, quantHeaders, ...quantData]);
 
-    // Sheet 2: Dados Selecionados (Ordem exata: MES, ANO, RAZÃO, UL, INSTALAÇÃO, MEDIDOR, REG, FOTO, MATR, NL, LEITURA, N'OSB IMPEDIMENTO)
+    // Sheet 2: Dados Selecionados (Ordem: ANO/MÊS, RAZÃO, UL, INSTALAÇÃO, MEDIDOR, REG, FOTO, MATR, NL, LEITURA, N'OSB IMPEDIMENTO)
     const selectedHeaders = [
-      'MES', 'ANO', 'RAZÃO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 'REG', 'FOTO', 'MATR', 'NL', 'LEITURA', "N'OSB IMPEDIMENTO"
+      'ANO/MÊS', 'RAZÃO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 'REG', 'FOTO', 'MATR', 'NL', 'LEITURA', "N'OSB IMPEDIMENTO"
     ];
     const selData = dadosSelecionados.map(r => [
-      r.Mes, r.Ano, String(r.rz || '').padStart(2, '0'), r.rz_ul_lv, r.instalacao, r.medidor,
+      formatAnoMes(r.Mes, r.Ano), String(r.rz || '').padStart(2, '0'), r.rz_ul_lv, r.instalacao, r.medidor,
       r.reg, r.foto ? 'Sim' : 'Não', r.matr, r.nl, r.l_atual, r.nosb_impedimento
     ]);
     const wsSel = XLSX.utils.aoa_to_sheet([...titleRows, selectedHeaders, ...selData]);
@@ -268,10 +282,9 @@ export const ControleImpressao: React.FC = () => {
     exportPdfReport({
       title: "Relatório: 5.1. N'OSB – Impedimento",
       subtitle: resumoFiltrosTexto,
-      headers: ['MES', 'ANO', 'RAZÃO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 'REG', 'FOTO', 'MATR', 'NL', 'LEITURA', "N'OSB IMPEDIMENTO"],
+      headers: ['ANO/MÊS', 'RAZÃO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 'REG', 'FOTO', 'MATR', 'NL', 'LEITURA', "N'OSB IMPEDIMENTO"],
       rows: dadosSelecionados.map(r => [
-        r.Mes,
-        r.Ano,
+        formatAnoMes(r.Mes, r.Ano),
         String(r.rz || '').padStart(2, '0'),
         r.rz_ul_lv || '',
         r.instalacao,
@@ -284,6 +297,57 @@ export const ControleImpressao: React.FC = () => {
         r.nosb_impedimento || ''
       ]),
       filename: `SAL_NOSB_Impedimento_${new Date().toISOString().slice(0, 10)}.pdf`
+    });
+  };
+
+  // Exportar Excel apenas dos Dados Selecionados
+  const exportDadosSelecionadosExcel = () => {
+    if (dadosSelecionados.length === 0) return;
+    const now = new Date();
+    const dataHoraStr = now.toLocaleString('pt-BR');
+
+    const titleRows = [
+      ['SAL – Sistema de Análise de Leitura'],
+      ["Relatório: 5.1. N'OSB – Impedimento – Relação de Dados Selecionados"],
+      [`Data e Hora do Relatório: ${dataHoraStr}`],
+      [`Filtros: ${resumoFiltrosTexto}`],
+      [],
+    ];
+
+    const selectedHeaders = [
+      'ANO/MÊS', 'RAZÃO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 'REG', 'FOTO', 'MATR', 'NL', 'LEITURA', "N'OSB IMPEDIMENTO"
+    ];
+    const selData = dadosSelecionados.map(r => [
+      formatAnoMes(r.Mes, r.Ano), String(r.rz || '').padStart(2, '0'), r.rz_ul_lv, r.instalacao, r.medidor,
+      r.reg, r.foto ? 'Sim' : 'Não', r.matr, r.nl, r.l_atual, r.nosb_impedimento
+    ]);
+    const wsSel = XLSX.utils.aoa_to_sheet([...titleRows, selectedHeaders, ...selData]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, wsSel, 'Dados_Selecionados');
+    XLSX.writeFile(wb, `SAL_NOSB_Impedimento_Dados_Selecionados_${now.toISOString().slice(0, 10)}.xlsx`);
+  };
+
+  // Exportar PDF apenas dos Dados Selecionados
+  const exportDadosSelecionadosPDF = () => {
+    if (dadosSelecionados.length === 0) return;
+    exportPdfReport({
+      title: "5.1. N'OSB – Impedimento – Relação de Dados Selecionados",
+      subtitle: resumoFiltrosTexto,
+      headers: ['ANO/MÊS', 'RAZÃO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 'REG', 'FOTO', 'MATR', 'NL', 'LEITURA', "N'OSB IMPEDIMENTO"],
+      rows: dadosSelecionados.map(r => [
+        formatAnoMes(r.Mes, r.Ano),
+        String(r.rz || '').padStart(2, '0'),
+        r.rz_ul_lv || '',
+        r.instalacao,
+        r.medidor,
+        r.reg || '',
+        r.foto || '—',
+        r.matr,
+        r.nl,
+        r.l_atual,
+        r.nosb_impedimento || ''
+      ]),
+      filename: `SAL_NOSB_Impedimento_Dados_Selecionados_${new Date().toISOString().slice(0, 10)}.pdf`
     });
   };
 
@@ -615,6 +679,20 @@ export const ControleImpressao: React.FC = () => {
                     ))}
                   </select>
                 </div>
+                <button
+                  type="button"
+                  onClick={exportDadosSelecionadosExcel}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600/20 text-emerald-400 border border-emerald-600/30 hover:bg-emerald-600/30 rounded-lg text-xs font-semibold transition-all cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={exportDadosSelecionadosPDF}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600/20 text-red-400 border border-red-600/30 hover:bg-red-600/30 rounded-lg text-xs font-semibold transition-all cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5" /> PDF
+                </button>
               </div>
             </div>
 
@@ -622,8 +700,7 @@ export const ControleImpressao: React.FC = () => {
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-[#0b0f19] text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-800">
                   <tr>
-                    <th className="py-2.5 px-3 whitespace-nowrap">MES</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">ANO</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">ANO/MÊS</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">RAZÃO</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">UL</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">INSTALAÇÃO</th>
@@ -633,33 +710,32 @@ export const ControleImpressao: React.FC = () => {
                     <th className="py-2.5 px-3 whitespace-nowrap">MATR</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">NL</th>
                     <th className="py-2.5 px-3 whitespace-nowrap text-right">LEITURA</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap text-amber-400">N'OSB IMPEDIMENTO</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">N'OSB IMPEDIMENTO</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/80 font-mono">
+                <tbody className="divide-y divide-slate-800/80 font-mono text-slate-200">
                   {paginatedData.map((row, idx) => (
                     <tr key={idx} className="hover:bg-slate-800/30">
-                      <td className="py-2 px-3 text-slate-300 font-sans">{row.Mes}</td>
-                      <td className="py-2 px-3 text-slate-400">{row.Ano}</td>
-                      <td className="py-2 px-3 text-white font-bold">{String(row.rz || '').padStart(2, '0')}</td>
-                      <td className="py-2 px-3 text-slate-300">{row.rz_ul_lv}</td>
-                      <td className="py-2 px-3 text-cyan-400 font-bold font-mono">{row.instalacao || '—'}</td>
-                      <td className="py-2 px-3 text-slate-300">{row.medidor}</td>
-                      <td className="py-2 px-3 text-slate-400">{row.reg}</td>
-                      <td className="py-2 px-3 text-center text-slate-300 text-[11px] truncate max-w-[120px]">
+                      <td className="py-2 px-3 text-slate-200">{formatAnoMes(row.Mes, row.Ano)}</td>
+                      <td className="py-2 px-3 text-slate-200">{String(row.rz || '').padStart(2, '0')}</td>
+                      <td className="py-2 px-3 text-slate-200">{row.rz_ul_lv}</td>
+                      <td className="py-2 px-3 text-slate-200">{row.instalacao || '—'}</td>
+                      <td className="py-2 px-3 text-slate-200">{row.medidor}</td>
+                      <td className="py-2 px-3 text-slate-200">{row.reg}</td>
+                      <td className="py-2 px-3 text-center text-slate-200 text-[11px] truncate max-w-[120px]">
                         {row.foto || '—'}
                       </td>
-                      <td className="py-2 px-3 text-slate-300">{row.matr}</td>
-                      <td className="py-2 px-3 text-red-400 font-bold">{row.nl}</td>
+                      <td className="py-2 px-3 text-slate-200">{row.matr}</td>
+                      <td className="py-2 px-3 text-slate-200">{row.nl}</td>
                       <td className="py-2 px-3 text-right text-slate-200">{row.l_atual}</td>
-                      <td className="py-2 px-3 font-sans font-medium text-amber-300">
+                      <td className="py-2 px-3 font-sans text-slate-200">
                         {row.nosb_impedimento || '—'}
                       </td>
                     </tr>
                   ))}
                   {paginatedData.length === 0 && (
                     <tr>
-                      <td colSpan={12} className="py-8 text-center text-slate-500 font-sans">
+                      <td colSpan={11} className="py-8 text-center text-slate-500 font-sans">
                         Nenhum registro encontrado para os parâmetros selecionados.
                       </td>
                     </tr>

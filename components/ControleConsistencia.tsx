@@ -1,13 +1,27 @@
 import React, { useState, useMemo } from 'react';
 import { useData } from '../context/DataContext';
+import { MONTH_ORDER } from '../types';
 import { 
   ShieldCheck, PlayCircle, RotateCcw, FileSpreadsheet, FileText,
-  ChevronLeft, ChevronRight, Layers, Search, ExternalLink
+  ChevronLeft, ChevronRight, Layers, Search
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { exportPdfReport } from '../utils/pdfExport';
 
 const PAGE_SIZE = 20;
+
+const formatAnoMes = (mes: string | number, ano: string | number): string => {
+  const mesStr = String(mes || '').trim();
+  const monthNum = MONTH_ORDER[mesStr.toUpperCase()];
+  let mm = mesStr;
+  if (monthNum) {
+    mm = String(monthNum).padStart(2, '0');
+  } else if (/^\d{1,2}$/.test(mesStr)) {
+    mm = mesStr.padStart(2, '0');
+  }
+  const yyyy = String(ano || '').trim();
+  return mm && yyyy ? `${mm}/${yyyy}` : mm || yyyy || '—';
+};
 
 export const ControleConsistencia: React.FC = () => {
   const { records, opcoesAnos, opcoesMeses, opcoesRazoes, opcoesMatriculas } = useData();
@@ -168,13 +182,13 @@ export const ControleConsistencia: React.FC = () => {
     ];
     const wsQuant = XLSX.utils.aoa_to_sheet([...titleRows, quantHeaders, ...quantRows]);
 
-    // Sheet 2: Dados Selecionados (Ordem exata: MES, ANO, RAZÃO, UL, INSTALAÇÃO, MEDIDOR, REG, FOTO, MATR, NL, LEITURA, CONSISTENCIA)
+    // Sheet 2: Dados Selecionados (Ordem: ANO/MÊS, RAZÃO, UL, INSTALAÇÃO, MEDIDOR, REG, FOTO, MATR, NL, LEITURA, CONSISTENCIA)
     const dataHeaders = [
-      'MES', 'ANO', 'RAZÃO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 
+      'ANO/MÊS', 'RAZÃO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 
       'REG', 'FOTO', 'MATR', 'NL', 'LEITURA', 'CONSISTENCIA'
     ];
     const dataRows = dadosSelecionados.map((d) => [
-      d.Mes, d.Ano, String(d.rz || '').padStart(2, '0'), d.rz_ul_lv, d.instalacao, d.medidor,
+      formatAnoMes(d.Mes, d.Ano), String(d.rz || '').padStart(2, '0'), d.rz_ul_lv, d.instalacao, d.medidor,
       d.reg, d.foto ? 'Sim' : 'Não', d.matr, d.nl, d.l_atual, d.consistencia
     ]);
     const wsData = XLSX.utils.aoa_to_sheet([...titleRows, dataHeaders, ...dataRows]);
@@ -192,10 +206,9 @@ export const ControleConsistencia: React.FC = () => {
     exportPdfReport({
       title: 'Relatório: 3.3. Controle de Consistência',
       subtitle: resumoFiltrosTexto,
-      headers: ['MES', 'ANO', 'RAZÃO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 'REG', 'FOTO', 'MATR', 'NL', 'LEITURA', 'CONSISTÊNCIA'],
+      headers: ['ANO/MÊS', 'RAZÃO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 'REG', 'FOTO', 'MATR', 'NL', 'LEITURA', 'CONSISTÊNCIA'],
       rows: dadosSelecionados.map((d) => [
-        d.Mes || '',
-        d.Ano || '',
+        formatAnoMes(d.Mes, d.Ano),
         String(d.rz || '').padStart(2, '0'),
         d.rz_ul_lv || '',
         d.instalacao || '',
@@ -208,6 +221,58 @@ export const ControleConsistencia: React.FC = () => {
         d.consistencia || ''
       ]),
       filename: `SAL_Controle_Consistencia_${new Date().toISOString().slice(0, 10)}.pdf`
+    });
+  };
+
+  // Exportar Excel apenas dos Dados Selecionados
+  const exportDadosSelecionadosExcel = () => {
+    if (dadosSelecionados.length === 0) return;
+    const now = new Date();
+    const dataHoraStr = now.toLocaleString('pt-BR');
+
+    const titleRows = [
+      ['SAL – Sistema de Análise de Leitura'],
+      ['Relatório: 3.3. Controle de Consistência – Relação de Dados Selecionados'],
+      [`Data e Hora do Relatório: ${dataHoraStr}`],
+      [`Filtros: ${resumoFiltrosTexto}`],
+      [],
+    ];
+
+    const dataHeaders = [
+      'ANO/MÊS', 'RAZÃO', 'UL', 'INSTALAÇÃO', 'MEDIDOR',
+      'REG', 'FOTO', 'MATR', 'NL', 'LEITURA', 'CONSISTENCIA'
+    ];
+    const dataRows = dadosSelecionados.map((d) => [
+      formatAnoMes(d.Mes, d.Ano), String(d.rz || '').padStart(2, '0'), d.rz_ul_lv, d.instalacao, d.medidor,
+      d.reg, d.foto ? 'Sim' : 'Não', d.matr, d.nl, d.l_atual, d.consistencia
+    ]);
+    const wsData = XLSX.utils.aoa_to_sheet([...titleRows, dataHeaders, ...dataRows]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, wsData, 'Dados Selecionados');
+    XLSX.writeFile(wb, `SAL_Controle_Consistencia_Dados_Selecionados_${now.toISOString().slice(0, 10)}.xlsx`);
+  };
+
+  // Exportar PDF apenas dos Dados Selecionados
+  const exportDadosSelecionadosPDF = () => {
+    if (dadosSelecionados.length === 0) return;
+    exportPdfReport({
+      title: '3.3. Controle de Consistência – Relação de Dados Selecionados',
+      subtitle: resumoFiltrosTexto,
+      headers: ['ANO/MÊS', 'RAZÃO', 'UL', 'INSTALAÇÃO', 'MEDIDOR', 'REG', 'FOTO', 'MATR', 'NL', 'LEITURA', 'CONSISTÊNCIA'],
+      rows: dadosSelecionados.map((d) => [
+        formatAnoMes(d.Mes, d.Ano),
+        String(d.rz || '').padStart(2, '0'),
+        d.rz_ul_lv || '',
+        d.instalacao || '',
+        d.medidor || '',
+        d.reg || '',
+        d.foto || '—',
+        d.matr || '',
+        d.nl || '',
+        d.l_atual || '',
+        d.consistencia || ''
+      ]),
+      filename: `SAL_Controle_Consistencia_Dados_Selecionados_${new Date().toISOString().slice(0, 10)}.pdf`
     });
   };
 
@@ -485,6 +550,20 @@ export const ControleConsistencia: React.FC = () => {
                     ))}
                   </select>
                 </div>
+                <button
+                  type="button"
+                  onClick={exportDadosSelecionadosExcel}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600/20 text-emerald-400 border border-emerald-600/30 hover:bg-emerald-600/30 rounded-lg text-xs font-semibold transition-all cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" /> Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={exportDadosSelecionadosPDF}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600/20 text-red-400 border border-red-600/30 hover:bg-red-600/30 rounded-lg text-xs font-semibold transition-all cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5" /> PDF
+                </button>
               </div>
             </div>
 
@@ -492,8 +571,7 @@ export const ControleConsistencia: React.FC = () => {
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-[#0b0f19] text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-800">
                   <tr>
-                    <th className="py-2.5 px-3 whitespace-nowrap">MES</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap">ANO</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">ANO/MÊS</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">RAZÃO</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">UL</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">INSTALAÇÃO</th>
@@ -503,33 +581,32 @@ export const ControleConsistencia: React.FC = () => {
                     <th className="py-2.5 px-3 whitespace-nowrap">MATR</th>
                     <th className="py-2.5 px-3 whitespace-nowrap">NL</th>
                     <th className="py-2.5 px-3 whitespace-nowrap text-right">LEITURA</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap text-amber-400">CONSISTENCIA</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">CONSISTENCIA</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/80 font-mono">
+                <tbody className="divide-y divide-slate-800/80 font-mono text-slate-200">
                   {paginatedData.map((row, idx) => (
                     <tr key={idx} className="hover:bg-slate-800/30">
-                      <td className="py-2 px-3 text-slate-300 font-sans">{row.Mes}</td>
-                      <td className="py-2 px-3 text-slate-400">{row.Ano}</td>
-                      <td className="py-2 px-3 text-white font-bold">{String(row.rz || '').padStart(2, '0')}</td>
-                      <td className="py-2 px-3 text-slate-300">{row.rz_ul_lv}</td>
-                      <td className="py-2 px-3 text-cyan-400 font-bold">{row.instalacao || '—'}</td>
-                      <td className="py-2 px-3 text-slate-300">{row.medidor}</td>
-                      <td className="py-2 px-3 text-slate-400">{row.reg}</td>
-                      <td className="py-2 px-3 text-center text-slate-300 text-[11px] truncate max-w-[120px]">
+                      <td className="py-2 px-3 text-slate-200">{formatAnoMes(row.Mes, row.Ano)}</td>
+                      <td className="py-2 px-3 text-slate-200">{String(row.rz || '').padStart(2, '0')}</td>
+                      <td className="py-2 px-3 text-slate-200">{row.rz_ul_lv}</td>
+                      <td className="py-2 px-3 text-slate-200">{row.instalacao || '—'}</td>
+                      <td className="py-2 px-3 text-slate-200">{row.medidor}</td>
+                      <td className="py-2 px-3 text-slate-200">{row.reg}</td>
+                      <td className="py-2 px-3 text-center text-slate-200 text-[11px] truncate max-w-[120px]">
                         {row.foto || '—'}
                       </td>
-                      <td className="py-2 px-3 text-slate-300">{row.matr}</td>
-                      <td className="py-2 px-3 text-red-400 font-bold">{row.nl}</td>
+                      <td className="py-2 px-3 text-slate-200">{row.matr}</td>
+                      <td className="py-2 px-3 text-slate-200">{row.nl}</td>
                       <td className="py-2 px-3 text-right text-slate-200">{row.l_atual}</td>
-                      <td className="py-2 px-3 font-sans font-medium text-amber-300">
+                      <td className="py-2 px-3 font-sans text-slate-200">
                         {row.consistencia || '—'}
                       </td>
                     </tr>
                   ))}
                   {paginatedData.length === 0 && (
                     <tr>
-                      <td colSpan={12} className="py-8 text-center text-slate-500 font-sans">
+                      <td colSpan={11} className="py-8 text-center text-slate-500 font-sans">
                         Nenhum registro encontrado para os parâmetros selecionados.
                       </td>
                     </tr>
