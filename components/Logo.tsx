@@ -22,7 +22,7 @@ export const Logo: React.FC<LogoProps> = ({
     <div className={`flex items-center gap-3 ${className}`}>
       {!imgError ? (
         <img 
-          src="/logo.png" 
+          src="./logo.png" 
           alt="SAL - Sistema de Análise de Leitura" 
           onError={() => setImgError(true)}
           className={`${imgClassName} rounded-xl shadow-md transition-transform hover:scale-105`}
