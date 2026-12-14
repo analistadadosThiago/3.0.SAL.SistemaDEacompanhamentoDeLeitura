@@ -265,7 +265,7 @@ export const ControleHorario: React.FC = () => {
 
     const titleRows = [
       ['SAL – Sistema de Análise de Leitura'],
-      ['Relatório: 4.1. Controle de Horário'],
+      ['Relatório: 4.2. Controle de Horário'],
       [`Data e Hora do Relatório: ${dataHoraStr}`],
       [`Filtros: ${resumoFiltrosTexto}`],
       [],
@@ -298,7 +298,7 @@ export const ControleHorario: React.FC = () => {
   const exportToPDF = () => {
     if (relatorioHorarios.length === 0) return;
     exportPdfReport({
-      title: 'Relatório: 4.1. Controle de Horário',
+      title: 'Relatório: 4.2. Controle de Horário',
       subtitle: resumoFiltrosTexto,
       headers: ['DATA', 'MATRÍCULA', 'RAZÃO', 'HORA INICIAL', 'HORA FINAL', 'TEMPO SERVIÇO', 'TOTAL LEITURAS', 'TEMPO (L/H)', 'TEMPO (L/M)'],
       rows: relatorioHorarios.map((r) => [
@@ -326,7 +326,7 @@ export const ControleHorario: React.FC = () => {
           </div>
           <div>
             <h1 className="text-xl md:text-2xl font-black text-white tracking-tight">
-              4.1. Controle de Horário
+              4.2. Controle de Horário
             </h1>
             <p className="text-xs text-slate-400">
               Acompanhamento de início, término, tempo de serviço e produtividade (L/H e L/M) por jornada de campo

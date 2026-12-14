@@ -9,6 +9,7 @@ import ControleConsistencia from './components/ControleConsistencia';
 import ControleImpressao from './components/ControleImpressao';
 import ControleSimulacao from './components/ControleSimulacao';
 import ControleHorario from './components/ControleHorario';
+import ControleTempoUl from './components/ControleTempoUl';
 import SequenciaLeitura from './components/SequenciaLeitura';
 import ControleProducao from './components/ControleProducao';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
@@ -25,7 +26,8 @@ const AppContent: React.FC = () => {
       case 'evidencias': return '3.2. Controle de Evidência';
       case 'consistencia': return '3.3. Controle de Consistência';
       case 'producao': return '3.4. Controle de Produção';
-      case 'horario': return '4.1. Controle de Horário';
+      case 'tempo_ul': return '4.1 Controle de Tempo por UL';
+      case 'horario': return '4.2. Controle de Horário';
       case 'sequencia': return '4.2. Sequência de Leitura';
       case 'impressao': return "5.1. N'OSB – Impedimento";
       case 'simulacao': return "5.2. N’OSB SIMULAÇÃO";
@@ -69,6 +71,7 @@ const AppContent: React.FC = () => {
         {activeTab === 'evidencias' && <ControleEvidencias />}
         {activeTab === 'consistencia' && <ControleConsistencia />}
         {activeTab === 'producao' && <ControleProducao />}
+        {activeTab === 'tempo_ul' && <ControleTempoUl />}
         {activeTab === 'horario' && <ControleHorario />}
         {activeTab === 'sequencia' && <SequenciaLeitura />}
         {activeTab === 'impressao' && <ControleImpressao />}
