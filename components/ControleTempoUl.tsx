@@ -170,7 +170,7 @@ export const ControleTempoUl: React.FC = () => {
     setHasGenerated(false);
   };
 
-  // Agrupamento por MÊS/ANO, RAZÃO, UL (coluna UL) e MATRÍCULA (coluna MATR)
+  // Agrupamento por MÊS/ANO, RAZÃO, UNIDADE DE LEITURA (coluna RZ_UL_LV) e MATRÍCULA (coluna MATR)
   const relatorioRows = useMemo((): TempoUlRow[] => {
     if (!hasGenerated) return [];
 
@@ -194,21 +194,26 @@ export const ControleTempoUl: React.FC = () => {
       if (filtroMes && String(r.Mes).trim().toUpperCase() !== filtroMes.trim().toUpperCase()) return;
       const rzPad = String(r.rz || '01').padStart(2, '0');
       if (filtroRz && rzPad !== filtroRz.padStart(2, '0')) return;
-      const ulStr = r.ul !== undefined && r.ul !== null ? String(r.ul).trim() : '';
-      if (filtroUl && ulStr !== filtroUl.trim()) return;
+      const ulFilterStr = r.ul !== undefined && r.ul !== null ? String(r.ul).trim() : '';
+      if (filtroUl && ulFilterStr !== filtroUl.trim()) return;
       const matrStr = String(r.matr || '').trim();
       if (filtroMatr && matrStr !== filtroMatr.trim()) return;
 
+      const unidadeLeituraStr =
+        r.rz_ul_lv !== undefined && r.rz_ul_lv !== null && Number(r.rz_ul_lv) !== 0
+          ? String(r.rz_ul_lv).trim()
+          : '';
+
       const mesUpper = String(r.Mes || '').trim().toUpperCase();
       const matrKey = matrStr || 'SEM_MATR';
-      const key = `${r.Ano}|||${mesUpper}|||${rzPad}|||${ulStr}|||${matrKey}`;
+      const key = `${r.Ano}|||${mesUpper}|||${rzPad}|||${unidadeLeituraStr}|||${matrKey}`;
 
       if (!map.has(key)) {
         map.set(key, {
           ano: r.Ano,
           mes: r.Mes,
           razao: rzPad,
-          ul: ulStr || '—',
+          ul: unidadeLeituraStr || '—',
           matr: matrKey,
           count: 0,
           minDateTs: null,

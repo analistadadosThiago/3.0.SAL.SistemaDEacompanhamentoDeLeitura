@@ -95,7 +95,7 @@ export function mapSupabaseRecordToFieldRecord(raw: any): FieldRecord {
 }
 
 const DETERMINISTIC_ORDER =
-  'ANO.asc,MÊS.asc,RAZAO.asc,INSTALACAO.asc,MEDIDOR.asc,REG.asc,DATA.asc,HORA.asc,NL.asc,LEITURA.asc,CONSUMO.asc';
+  'INSTALACAO.asc,MEDIDOR.asc,REG.asc,ANO.asc,MÊS.asc,RAZAO.asc,DATA.asc,HORA.asc,NL.asc,LEITURA.asc,CONSUMO.asc';
 
 const NOT_DIGIT_FILTERS = Array.from({ length: 10 }, (_, d) => `INSTALACAO.not.like.${d}*`).join(',');
 const INSTALACAO_PARTITIONS: Array<{ name: string; filter: string }> = [
@@ -124,17 +124,18 @@ async function fetchOrderedPageWithRetry(
     const pageUrl = `${SUPABASE_URL}&${partitionFilter}&order=${encodeURIComponent(DETERMINISTIC_ORDER)}&limit=${currentLimit}&offset=${offset}`;
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 20000);
+      const timeoutId = setTimeout(() => controller.abort(), 25000);
       const res = await fetch(pageUrl, { headers, signal: controller.signal });
       clearTimeout(timeoutId);
 
       if (!res.ok) {
         if (attempts < maxAttempts && (res.status >= 500 || res.status === 429)) {
-          currentLimit = Math.max(1000, Math.floor(currentLimit / 2));
-          await new Promise((r) => setTimeout(r, 300 * attempts));
+          currentLimit = Math.max(500, Math.floor(currentLimit / 2));
+          await new Promise((r) => setTimeout(r, 400 * attempts));
           continue;
         }
-        throw new Error(`Erro ${res.status} ao consultar API do Supabase: ${res.statusText}`);
+        const errText = await res.text().catch(() => '');
+        throw new Error(`Erro ${res.status} ao consultar API do Supabase: ${errText || res.statusText}`);
       }
 
       const data = await res.json();
@@ -144,8 +145,8 @@ async function fetchOrderedPageWithRetry(
       };
     } catch (err: any) {
       if (attempts < maxAttempts) {
-        currentLimit = Math.max(1000, Math.floor(currentLimit / 2));
-        await new Promise((r) => setTimeout(r, 300 * attempts));
+        currentLimit = Math.max(500, Math.floor(currentLimit / 2));
+        await new Promise((r) => setTimeout(r, 400 * attempts));
         continue;
       }
       throw err;
@@ -168,7 +169,7 @@ export async function fetchSupabaseBaseLeitura(
     'Accept': 'application/json',
   };
 
-  const PAGE_LIMIT = 20000;
+  const PAGE_LIMIT = 5000;
   const PARTITION_CONCURRENCY = 2;
   const allMappedRecords: FieldRecord[] = [];
   let maxObservedBatch = 0;
