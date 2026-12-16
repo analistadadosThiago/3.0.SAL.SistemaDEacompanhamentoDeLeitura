@@ -259,9 +259,17 @@ export const ControleProducao: React.FC = () => {
       impedimentos: number;
     }>();
 
-    // 2) Dados para as abas por MATR (agrupado por ANO, CICLO, MATR, RAZAO, UL)
+    const formatMesNome = (rawMes: string): string => {
+      const m = String(rawMes || '').trim();
+      if (!m) return '';
+      return m.charAt(0).toUpperCase() + m.slice(1).toLowerCase();
+    };
+
+    // 2) Dados para as abas por MATR (agrupado por ANO, MÊS, CICLO, MATR, RAZAO, UL)
     const groupMap = new Map<string, {
       ano: number | string;
+      mes: string;
+      mesAno: string;
       ciclo: string;
       matr: string;
       razao: string;
@@ -275,6 +283,8 @@ export const ControleProducao: React.FC = () => {
     filteredRecords.forEach((r) => {
       const ano = r.Ano || '';
       const mes = String(r.Mes ?? '').trim();
+      const mesNome = formatMesNome(mes);
+      const mesAno = mesNome && ano ? `${mesNome}/${ano}` : (mesNome || String(ano) || '—');
       const ciclo = r.ciclo !== undefined && r.ciclo !== null && String(r.ciclo).trim() !== ''
         ? String(r.ciclo)
         : 'PADRAO';
@@ -297,10 +307,12 @@ export const ControleProducao: React.FC = () => {
         });
       }
 
-      const ulKey = `${ano}|||${ciclo}|||${matr}|||${razao}|||${ul}`;
+      const ulKey = `${ano}|||${mes.toUpperCase()}|||${ciclo}|||${matr}|||${razao}|||${ul}`;
       if (!groupMap.has(ulKey)) {
         groupMap.set(ulKey, {
           ano,
+          mes,
+          mesAno,
           ciclo,
           matr,
           razao,
@@ -546,7 +558,7 @@ export const ControleProducao: React.FC = () => {
     );
 
     const headersMatr = [
-      'ANO',
+      'MÊS/ANO',
       'CICLO',
       'MATR',
       'RAZAO',
@@ -564,6 +576,9 @@ export const ControleProducao: React.FC = () => {
       const matrRows = byMatr.get(matr)!.sort((a, b) => {
         const cmpAno = Number(a.ano || 0) - Number(b.ano || 0);
         if (cmpAno !== 0) return cmpAno;
+        const ordA = MONTH_ORDER[a.mes.toUpperCase()] || 99;
+        const ordB = MONTH_ORDER[b.mes.toUpperCase()] || 99;
+        if (ordA !== ordB) return ordA - ordB;
         const cmpCiclo = a.ciclo.localeCompare(b.ciclo, undefined, { numeric: true });
         if (cmpCiclo !== 0) return cmpCiclo;
         const cmpRazao = a.razao.localeCompare(b.razao, undefined, { numeric: true });
@@ -593,7 +608,7 @@ export const ControleProducao: React.FC = () => {
 
       matrRows.forEach((r) => {
         ws.addRow([
-          r.ano,
+          r.mesAno,
           r.ciclo,
           r.matr,
           r.razao,
@@ -633,7 +648,7 @@ export const ControleProducao: React.FC = () => {
 
       applySheetBordersAndFreeze(
         ws,
-        [10, 24, 12, 10, 14, 12, 16, 14, 14, 15, 18, 16],
+        [16, 24, 12, 10, 14, 12, 16, 14, 14, 15, 18, 16],
         true
       );
     });
@@ -800,7 +815,12 @@ export const ControleProducao: React.FC = () => {
     }>();
 
     const ciclosSet = new Set<string>();
-    const razoesSet = new Set<string>();
+    const razoesByMesAno = new Map<string, {
+      ano: number;
+      mesOrder: number;
+      mesAnoLabel: string;
+      razoesSet: Set<string>;
+    }>();
 
     filteredRecords.forEach((r) => {
       const ciclo = r.ciclo !== undefined && r.ciclo !== null && String(r.ciclo).trim() !== ''
@@ -808,12 +828,30 @@ export const ControleProducao: React.FC = () => {
         : 'PADRAO';
       const matr = String(r.matr || 'SEM_MATR').trim();
       const rzRaw = String(r.rz ?? '').trim();
+      const mesRaw = String(r.Mes ?? '').trim();
+      const anoNum = Number(r.Ano) || 0;
 
       if (ciclo && ciclo !== 'PADRAO') {
         ciclosSet.add(ciclo);
       }
       if (rzRaw && rzRaw !== '0' && rzRaw !== '00') {
-        razoesSet.add(/^\d+$/.test(rzRaw) ? rzRaw.padStart(2, '0') : rzRaw);
+        const rzFormatted = /^\d+$/.test(rzRaw) ? rzRaw.padStart(2, '0') : rzRaw;
+        const mesNome = mesRaw
+          ? mesRaw.charAt(0).toUpperCase() + mesRaw.slice(1).toLowerCase()
+          : '';
+        const mesAnoLabel = mesNome && anoNum ? `${mesNome}/${anoNum}` : (mesNome || String(anoNum) || '—');
+        const mesOrder = MONTH_ORDER[mesRaw.toUpperCase()] || 99;
+        const mesKey = `${anoNum}|||${mesNome.toUpperCase()}`;
+
+        if (!razoesByMesAno.has(mesKey)) {
+          razoesByMesAno.set(mesKey, {
+            ano: anoNum,
+            mesOrder,
+            mesAnoLabel,
+            razoesSet: new Set<string>(),
+          });
+        }
+        razoesByMesAno.get(mesKey)!.razoesSet.add(rzFormatted);
       }
 
       const key = `${ciclo}|||${matr}`;
@@ -872,11 +910,28 @@ export const ControleProducao: React.FC = () => {
     const ciclosTexto = filtroCiclo
       ? filtroCiclo
       : (Array.from(ciclosSet).sort().join(', ') || 'Todos');
-    const razoesTexto = Array.from(razoesSet)
-      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-      .join(', ') || '—';
 
-    const footerSentence = `Dados referente ao ciclo ${ciclosTexto} e aos Razões ${razoesTexto}`;
+    const razoesPorMesParts = Array.from(razoesByMesAno.values())
+      .sort((a, b) => {
+        if (a.ano !== b.ano) return a.ano - b.ano;
+        if (a.mesOrder !== b.mesOrder) return a.mesOrder - b.mesOrder;
+        return a.mesAnoLabel.localeCompare(b.mesAnoLabel);
+      })
+      .map((g) => {
+        const razoesList = Array.from(g.razoesSet)
+          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+          .join(', ');
+        return `${g.mesAnoLabel} -> ${razoesList}`;
+      });
+
+    const razoesPorMesTexto =
+      razoesPorMesParts.length === 0
+        ? '—'
+        : razoesPorMesParts.length === 1
+        ? razoesPorMesParts[0]
+        : `${razoesPorMesParts.slice(0, -1).join(', ')} e ${razoesPorMesParts[razoesPorMesParts.length - 1]}`;
+
+    const footerSentence = `Dados referente ao ciclo ${ciclosTexto}, especificamente aos razões: ${razoesPorMesTexto}.`;
 
     const cols = [
       { label: 'CICLO', width: 230, align: 'left' as const },
