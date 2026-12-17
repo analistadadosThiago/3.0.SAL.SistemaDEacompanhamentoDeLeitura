@@ -4,7 +4,7 @@ import Logo from './Logo';
 import { 
   LayoutDashboard, Search, Users, Camera, ShieldCheck,
   Clock, GitCommit, Printer, FileQuestion, Database,
-  ChevronLeft, ChevronRight, Menu, ChevronDown, TrendingUp, Timer
+  ChevronLeft, ChevronRight, Menu, ChevronDown, TrendingUp, Timer, Ban
 } from 'lucide-react';
 
 export type TabType = 
@@ -14,6 +14,7 @@ export type TabType =
   | 'evidencias'
   | 'consistencia'
   | 'producao'
+  | 'impedimentos'
   | 'tempo_ul'
   | 'horario'
   | 'sequencia'
@@ -80,6 +81,7 @@ export const Layout: React.FC<LayoutProps> = ({
         { id: 'evidencias', icon: Camera, label: '3.2. Controle de Evidência', num: '3.2' },
         { id: 'consistencia', icon: ShieldCheck, label: '3.3. Controle de Consistência', num: '3.3' },
         { id: 'producao', icon: TrendingUp, label: '3.4. Controle de Produção', num: '3.4' },
+        { id: 'impedimentos', icon: Ban, label: '3.5. Controle de Impedimentos', num: '3.5' },
       ],
     },
     {
