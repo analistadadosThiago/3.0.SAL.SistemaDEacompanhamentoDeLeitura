@@ -3,7 +3,7 @@ import { useData } from '../context/DataContext';
 import { FieldRecord, MONTH_ORDER } from '../types';
 import { 
   Search, RotateCcw, FileSpreadsheet, FileText, 
-  TrendingUp, AlertCircle, Hash, Camera,
+  TrendingUp, AlertCircle, Hash,
   ArrowUpWideNarrow, ArrowDownWideNarrow, Filter, Printer
 } from 'lucide-react';
 import {
@@ -17,6 +17,171 @@ export function formatInstalacao(val: string | number | undefined | null): strin
   if (!val) return '';
   // Strictly preserve the exact raw value from the database with all dots and dashes intact
   return String(val).trim();
+}
+
+const UL_CIDADE_MAP: Record<string, string> = {
+  '0437': 'Abre Campo',
+  '0406': 'Acaiaca',
+  '1820': 'Agua Limpa',
+  '1532': 'Aguas Ferreas',
+  '0309': 'Alvinopolis',
+  '0407': 'Amparo Do Serra',
+  '0413': 'Antonio Pereira',
+  '0415': 'Barra Longa',
+  '0449': 'Barro Branco',
+  '1546': 'Barroso1',
+  '0418': 'Cacheira Do Campo',
+  '0416': 'Diogo De Vasconcelos',
+  '0405': 'Dom Silverio',
+  '1574': 'Granada',
+  '0443': 'Guaraciaba',
+  '0133': 'Itabirito',
+  '0463': 'Jatiboca',
+  '0432': 'Jequeri',
+  '0419': 'Mariana',
+  '0408': 'Oratorios',
+  '0417': 'Ouro Preto',
+  '1504': 'Pedra Bonita',
+  '0409': 'Piedade De Ponte Nova',
+  '0401': 'Ponte Nova',
+  '0404': 'Porto Firme',
+  '0436': 'Raul Soares',
+  '0403': 'Rio Casca',
+  '0410': 'Rio Doce',
+  '0411': 'Santa Cruz Do Escalvado',
+  '0435': 'Santa Margarida',
+  '0438': 'Santo Antonio Do Grama',
+  '0434': 'São Pedro Dos Ferros',
+  '0475': 'Sem Peixe',
+  '0429': 'Teixeiras',
+  '0412': 'Urucania',
+  '0493': 'Vermelho Novo',
+  '0428': 'Vicosa',
+  '1916': 'Vila Samarco',
+  '1535': 'Vista Alegre',
+  '1332': 'Belmiro Braga',
+  '1310': 'Bias Fortes',
+  '1333': 'Bicas',
+  '1906': 'Cachoeirinha',
+  '2064': 'Cagado',
+  '1046': 'Caiapo',
+  '1334': 'Chacara',
+  '1335': 'Chiador',
+  '1326': 'Coronel Pacheco',
+  '0006': 'Coruja',
+  '1012': 'Estrela Dalva',
+  '1312': 'Ewbank Da Camara',
+  '1325': 'Goiana',
+  '1345': 'Guarara',
+  '0717': 'J.Fora - Ag.Brumado',
+  '0747': 'J.Fora - Ag.Castelinho',
+  '0732': 'J.Fora - Ag.Sao Mateus',
+  '1346': 'J.Fora - Benfica',
+  '1315': 'Lima Duarte',
+  '2056': 'Lot. Agua E Sol',
+  '1336': 'Mar De Espanha',
+  '1337': 'Maripa De Minas',
+  '1338': 'Matias Barbosa',
+  '1339': 'Olaria',
+  '1340': 'Pedro Teixeira',
+  '1341': 'Pequeri',
+  '1327': 'Piau',
+  '1785': 'Reg Faz Da Posse',
+  '1784': 'Reg Faz S Paulo',
+  '1782': 'Reg Faz S Quiteria',
+  '1786': 'Reg Ponte Do Zamba',
+  '1350': 'Rio Novo',
+  '1028': 'Rio Preto',
+  '9223': 'Santa Barbara Monte Verde',
+  '1342': 'Santana Do Deserto',
+  '1314': 'Santos Dumont',
+  '1343': 'Senador Cortes',
+  '2066': 'Sertao',
+  '1344': 'Simao Pereira',
+  '1783': 'Sobragy',
+  '2065': 'Triqueda',
+  '9123': 'Valadares',
+  '1047': 'Valao Quente',
+  '1040': 'Volta Grande',
+  '1321': 'Alfredo Vasconcelos',
+  '1302': 'Alto Rio Doce',
+  '1303': 'Antonio Carlos',
+  '1318': 'Aracitaba',
+  '1301': 'Barbacena',
+  '1122': 'Barroso',
+  '1212': 'Belo Vale',
+  '1317': 'Bras Pires',
+  '1324': 'Capela Nova',
+  '1207': 'Caranaiba',
+  '1304': 'Carandai',
+  '1406': 'Carrancas',
+  '1208': 'Casa Grande',
+  '1225': 'Catas Altas Da Noruega',
+  '1313': 'Cipotanea',
+  '1112': 'Conceicao Da Barra Minas',
+  '1211': 'Congonhas',
+  '1201': 'Conselheiro Lafaiete',
+  '1114': 'Coronel Xavier Chaves',
+  '1204': 'Cristiano Otoni',
+  '1307': 'Desterro Do Melo',
+  '1108': 'Dores De Campos',
+  '1311': 'Dores Do Turvo',
+  '1213': 'Entre Rios De Minas',
+  '1305': 'Ibertioga',
+  '1205': 'Itaverava',
+  '1408': 'Itutinga',
+  '1219': 'Jeceaba',
+  '1103': 'Lagoa Dourada',
+  '1221': 'Lamim',
+  '1172': 'Madre De Deus De Minas',
+  '1020': 'Merces',
+  '0423': 'Miguel Burnier',
+  '1215': 'Moeda',
+  '1407': 'Nazareno',
+  '1328': 'Oliveira Fortes',
+  '1202': 'Ouro Branco',
+  '1329': 'Paiva',
+  '1721': 'Patraq. Ob',
+  '1132': 'Piedade Do Rio Grande',
+  '1203': 'Piranga',
+  '0908': 'Pires',
+  '1107': 'Prados',
+  '1222': 'Presidente Bernardes',
+  '1209': 'Queluzito',
+  '1104': 'Resende Costa',
+  '1308': 'Ressaquinha',
+  '1223': 'Rio Espera',
+  '1119': 'Ritapolis',
+  '1309': 'Santa Barbara Do Tugurio',
+  '1978': 'Santa Cruz De Minas',
+  '1316': 'Santa Rita De Ibitipoca',
+  '1177': 'Santana Do Garambeu',
+  '1224': 'Santana Dos Montes',
+  '1218': 'Sao Bras Do Suacui',
+  '1101': 'Sao Joao Del Rei',
+  '1105': 'Sao Tiago',
+  '1220': 'Senhora De Oliveira',
+  '1306': 'Senhora Dos Remedios',
+  '1036': 'Tabuleiro',
+  '1106': 'Tirandentes',
+  '1414': 'V Oper Us Itutinga',
+  '0656': 'Vitorinos',
+};
+
+function getCidadeRegiaoByUl(ul: string | number | undefined | null): string {
+  const raw = String(ul ?? '').trim();
+  if (!raw) return '—';
+  const padded = /^\d+$/.test(raw) ? raw.padStart(4, '0') : raw;
+  return UL_CIDADE_MAP[padded] || UL_CIDADE_MAP[raw] || '—';
+}
+
+function formatMesAnoNome(mes: string | undefined | null, ano: number | string | undefined | null): string {
+  const mesRaw = String(mes || '').trim();
+  const mesNome = mesRaw
+    ? mesRaw.charAt(0).toUpperCase() + mesRaw.slice(1).toLowerCase()
+    : '';
+  const anoStr = ano !== undefined && ano !== null ? String(ano).trim() : '';
+  return mesNome && anoStr ? `${mesNome}/${anoStr}` : (mesNome || anoStr || '—');
 }
 
 function formatAnoMes(ano: number, mes: string): string {
@@ -202,20 +367,11 @@ export const Consulta: React.FC = () => {
     return sortDesc ? [...enriched].reverse() : enriched;
   }, [searchResults, sortDesc]);
 
-  // Médias trimestral (últimos 3 períodos) e semestral (últimos 6 períodos) a partir dos consumos reais
-  const { mediaTrimestral, mediaSemestral } = useMemo(() => {
-    if (searchResults.length === 0) return { mediaTrimestral: 0, mediaSemestral: 0 };
-    const byPeriodo = new Map<string, number>();
-    searchResults.forEach((r) => {
-      const key = formatAnoMes(r.Ano, r.Mes);
-      byPeriodo.set(key, (byPeriodo.get(key) || 0) + (Number(r.consumo) || 0));
-    });
-    const valores = Array.from(byPeriodo.values());
-    const trim = valores.slice(-3);
-    const sem = valores.slice(-6);
-    const avgTrim = trim.length > 0 ? Math.round(trim.reduce((a, b) => a + b, 0) / trim.length) : 0;
-    const avgSem = sem.length > 0 ? Math.round(sem.reduce((a, b) => a + b, 0) / sem.length) : 0;
-    return { mediaTrimestral: avgTrim, mediaSemestral: avgSem };
+  // Média geral de consumo com base na coluna CONSUMO dos registros consultados
+  const mediaConsumo = useMemo(() => {
+    if (searchResults.length === 0) return 0;
+    const total = searchResults.reduce((acc, r) => acc + (Number(r.consumo) || 0), 0);
+    return Math.round(total / searchResults.length);
   }, [searchResults]);
 
   const activeHeaderRecord = tableRows[selectedRowIndex]?.record || tableRows[0]?.record || searchResults[0];
@@ -430,42 +586,44 @@ export const Consulta: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Linha 2: Local de consumo + ENDEREÇO */}
+                {/* Linha 2: Local da instalação + Cidade/Regiao */}
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                   <div className="flex items-center gap-2">
-                    <span className="w-32 shrink-0 font-normal text-[#1E293B]">Local de consumo</span>
+                    <span className="w-36 shrink-0 font-normal text-[#1E293B]">Local da instalação</span>
                     <span className="min-w-[148px] px-2 py-0.5 bg-[#F4F7FA] border border-[#AEB9C7] font-mono text-[#0B5CAD] underline leading-tight">
                       {activeHeaderRecord.ul || '—'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                    <span className="font-semibold text-[#1E293B] uppercase">ENDEREÇO:</span>
-                    <span className="text-[#1E293B] truncate" title={activeHeaderRecord.endereco}>
-                      {activeHeaderRecord.endereco || '—'}
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-semibold text-[#1E293B]">Cidade/Regiao:</span>
+                    <span className="px-2 py-0.5 bg-[#DCE3EC] border border-[#B0BCCB] text-[#1E293B] font-medium leading-tight">
+                      {getCidadeRegiaoByUl(activeHeaderRecord.ul)}
                     </span>
                   </div>
                 </div>
 
-                {/* Linha 3: Média trimestral + Média semestral */}
+                {/* Linha 3: ENDEREÇO */}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="w-36 shrink-0 font-semibold text-[#1E293B] uppercase">ENDEREÇO:</span>
+                  <span className="text-[#1E293B] min-w-0 flex-1" title={activeHeaderRecord.endereco}>
+                    {activeHeaderRecord.endereco || '—'}
+                  </span>
+                </div>
+
+                {/* Linha 4: Media de consumo */}
                 <div className="flex flex-wrap items-center gap-x-8 gap-y-1.5 pt-1">
                   <div className="flex items-center gap-2">
-                    <span className="w-32 shrink-0 font-normal text-[#1E293B]">Média trimestral:</span>
+                    <span className="w-36 shrink-0 font-normal text-[#1E293B]">Media de consumo:</span>
                     <span className="min-w-[130px] px-2 py-0.5 bg-[#DCE3EC] border border-[#B0BCCB] font-mono text-[#1E293B] leading-tight">
-                      {mediaTrimestral.toLocaleString('pt-BR')}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-normal text-[#1E293B]">Média semestral:</span>
-                    <span className="min-w-[130px] px-2 py-0.5 bg-[#DCE3EC] border border-[#B0BCCB] font-mono text-[#1E293B] leading-tight">
-                      {mediaSemestral.toLocaleString('pt-BR')}
+                      {mediaConsumo.toLocaleString('pt-BR')}
                     </span>
                   </div>
                 </div>
 
-                {/* Linha 4: Unidade de Leitura + Classe (somente texto após o número) */}
+                {/* Linha 5: Unidade de Leitura + Classe (somente texto após o número) */}
                 <div className="flex flex-wrap items-center gap-x-8 gap-y-1.5">
                   <div className="flex items-center gap-2">
-                    <span className="w-32 shrink-0 font-normal text-[#1E293B]">Unidade de Leitura:</span>
+                    <span className="w-36 shrink-0 font-normal text-[#1E293B]">Unidade de Leitura:</span>
                     <span className="min-w-[100px] px-2 py-0.5 bg-[#DCE3EC] border border-[#B0BCCB] font-mono text-[#1E293B] leading-tight">
                       {activeHeaderRecord.rz_ul_lv || '—'}
                     </span>
@@ -555,31 +713,29 @@ export const Consulta: React.FC = () => {
               </div>
             </div>
 
-            {/* TABELA DE DADOS NO PADRÃO DA IMAGEM */}
-            <div className="overflow-auto custom-scrollbar bg-white">
-              <table className="w-full text-left text-[12px] border-collapse border border-[#9FB0C3]">
-                <thead className="bg-[#DCE4EE] text-[#1E293B] font-semibold">
+            {/* TABELA DE DADOS NO PADRÃO PLANILHA DA IMAGEM */}
+            <div className="overflow-x-auto custom-scrollbar bg-white">
+              <table className="w-full text-left text-[12px] font-sans border-collapse border border-[#9FB0C3] text-[#1E293B]">
+                <thead className="bg-[#DCE4EE] text-[#1E293B]">
                   <tr>
-                    <th className="py-1.5 px-2 whitespace-nowrap border border-[#9FB0C3]">MES</th>
-                    <th className="py-1.5 px-2 whitespace-nowrap border border-[#9FB0C3]">ANO</th>
-                    <th className="py-1.5 px-2 whitespace-nowrap border border-[#9FB0C3]">MEDIDOR</th>
-                    <th className="py-1.5 px-2 whitespace-nowrap text-center border border-[#9FB0C3]">REG</th>
-                    <th className="py-1.5 px-2 whitespace-nowrap border border-[#9FB0C3]">MATR</th>
-                    <th className="py-1.5 px-2 whitespace-nowrap text-center border border-[#9FB0C3] border-x-2 border-x-[#DC2626] text-[#B91C1C]">NL</th>
-                    <th className="py-1.5 px-2 whitespace-nowrap text-right border border-[#9FB0C3]">LEITURA</th>
-                    <th className="py-1.5 px-2 whitespace-nowrap text-right border border-[#9FB0C3]">CONSUMO</th>
-                    <th className="py-1.5 px-2 whitespace-nowrap text-center border border-[#9FB0C3]">DIG</th>
-                    <th className="py-1.5 px-2 whitespace-nowrap text-center border border-[#9FB0C3]">IMPRESSAO</th>
-                    <th className="py-1.5 px-2 whitespace-nowrap text-center border border-[#9FB0C3]">FOTO</th>
-                    <th className="py-1.5 px-2 whitespace-nowrap border border-[#9FB0C3]">NOSB.IMP</th>
-                    <th className="py-1.5 px-2 whitespace-nowrap border border-[#9FB0C3]">NOSB.SIM</th>
-                    <th className="py-1.5 px-2 whitespace-nowrap border border-[#9FB0C3]">CONSISTENCIA</th>
+                    <th className="py-2 px-2.5 whitespace-nowrap border border-[#9FB0C3] font-semibold text-left">MÊS/ANO</th>
+                    <th className="py-2 px-2.5 whitespace-nowrap border border-[#9FB0C3] font-semibold text-left">MEDIDOR</th>
+                    <th className="py-2 px-2.5 whitespace-nowrap border border-[#9FB0C3] font-semibold text-center">REG</th>
+                    <th className="py-2 px-2.5 whitespace-nowrap border border-[#9FB0C3] font-semibold text-left">MATR</th>
+                    <th className="py-2 px-2.5 whitespace-nowrap border border-[#9FB0C3] font-semibold text-center">NL</th>
+                    <th className="py-2 px-2.5 whitespace-nowrap border border-[#9FB0C3] font-semibold text-right">LEITURA</th>
+                    <th className="py-2 px-2.5 whitespace-nowrap border border-[#9FB0C3] font-semibold text-right">CONSUMO</th>
+                    <th className="py-2 px-2.5 whitespace-nowrap border border-[#9FB0C3] font-semibold text-center">DIG</th>
+                    <th className="py-2 px-2.5 whitespace-nowrap border border-[#9FB0C3] font-semibold text-center">IMPRESSAO</th>
+                    <th className="py-2 px-2.5 whitespace-nowrap border border-[#9FB0C3] font-semibold text-center">FOTO</th>
+                    <th className="py-2 px-2.5 whitespace-nowrap border border-[#9FB0C3] font-semibold text-left">NOSB.IMP</th>
+                    <th className="py-2 px-2.5 whitespace-nowrap border border-[#9FB0C3] font-semibold text-left">NOSB.SIM</th>
+                    <th className="py-2 px-2.5 whitespace-nowrap border border-[#9FB0C3] font-semibold text-left">CONSISTENCIA</th>
                   </tr>
                 </thead>
-                <tbody className="font-mono tabular-nums text-[#1E293B]">
+                <tbody className="font-sans text-[12px] font-normal tabular-nums text-[#1E293B]">
                   {tableRows.map(({ record: row }, idx) => {
                     const isSelected = idx === selectedRowIndex;
-                    const hasFotoOk = String(row.foto || '').trim().toUpperCase() === 'OK';
                     return (
                       <tr
                         key={idx}
@@ -587,68 +743,53 @@ export const Consulta: React.FC = () => {
                         className={`cursor-pointer transition-colors ${
                           isSelected
                             ? 'bg-[#B7D5F0] hover:bg-[#A8CBEB]'
-                            : 'odd:bg-white even:bg-[#F5F8FB] hover:bg-[#DCEBFA]'
+                            : 'odd:bg-white even:bg-[#F2F6FA] hover:bg-[#DCEBFA]'
                         }`}
                       >
-                        <td className="py-1 px-2 border border-[#B7C4D4] whitespace-nowrap font-sans font-normal text-[#1E293B]">
-                          {row.Mes}
+                        <td className="py-1.5 px-2.5 border border-[#B7C4D4] whitespace-nowrap font-sans font-normal text-[#1E293B] text-left">
+                          {formatMesAnoNome(row.Mes, row.Ano)}
                         </td>
-                        <td className="py-1 px-2 border border-[#B7C4D4] whitespace-nowrap font-normal text-[#1E293B]">
-                          {row.Ano}
-                        </td>
-                        <td className="py-1 px-2 border border-[#B7C4D4] whitespace-nowrap font-normal no-underline text-[#1E293B]">
+                        <td className="py-1.5 px-2.5 border border-[#B7C4D4] whitespace-nowrap font-sans font-normal text-[#1E293B] text-left">
                           {row.medidor || '—'}
                         </td>
-                        <td className="py-1 px-2 border border-[#B7C4D4] whitespace-nowrap text-center font-normal text-[#1E293B]">
+                        <td className="py-1.5 px-2.5 border border-[#B7C4D4] whitespace-nowrap font-sans font-normal text-[#1E293B] text-center">
                           {row.reg || '—'}
                         </td>
-                        <td className="py-1 px-2 border border-[#B7C4D4] whitespace-nowrap font-normal text-[#1E293B]">
+                        <td className="py-1.5 px-2.5 border border-[#B7C4D4] whitespace-nowrap font-sans font-normal text-[#1E293B] text-left">
                           {row.matr || '—'}
                         </td>
-                        <td className="py-1 px-2 border border-[#B7C4D4] border-x-2 border-x-[#DC2626] whitespace-nowrap text-center text-[#C81E1E] font-bold underline">
+                        <td className="py-1.5 px-2.5 border border-[#B7C4D4] whitespace-nowrap font-sans font-normal text-[#1E293B] text-center">
                           {row.nl || '0'}
                         </td>
-                        <td className="py-1 px-2 border border-[#B7C4D4] whitespace-nowrap text-right font-normal text-[#1E293B]">
+                        <td className="py-1.5 px-2.5 border border-[#B7C4D4] whitespace-nowrap font-sans font-normal text-[#1E293B] text-right">
                           {Number(row.l_atual).toLocaleString('pt-BR')}
                         </td>
-                        <td className="py-1 px-2 border border-[#B7C4D4] whitespace-nowrap text-right font-normal text-[#1E293B]">
+                        <td className="py-1.5 px-2.5 border border-[#B7C4D4] whitespace-nowrap font-sans font-normal text-[#1E293B] text-right">
                           {Number(row.consumo).toLocaleString('pt-BR')}
                         </td>
-                        <td className="py-1 px-2 border border-[#B7C4D4] whitespace-nowrap text-center font-normal text-[#1E293B]">
+                        <td className="py-1.5 px-2.5 border border-[#B7C4D4] whitespace-nowrap font-sans font-normal text-[#1E293B] text-center">
                           {row.digitacao}
                         </td>
-                        <td className="py-1 px-2 border border-[#B7C4D4] whitespace-nowrap text-center font-normal text-[#1E293B]">
+                        <td className="py-1.5 px-2.5 border border-[#B7C4D4] whitespace-nowrap font-sans font-normal text-[#1E293B] text-center">
                           {row.cna || '—'}
                         </td>
-                        <td className="py-1 px-2 border border-[#B7C4D4] whitespace-nowrap text-center">
-                          {hasFotoOk ? (
-                            <span
-                              className="inline-flex items-center justify-center gap-1"
-                              title={`Foto: ${row.foto}`}
-                            >
-                              <span className="inline-flex items-center justify-center w-5 h-4 rounded-sm bg-[#6B9F6E] border border-[#3F6E42] text-white shadow-xs">
-                                <Camera className="w-3 h-3" />
-                              </span>
-                              <span className="text-[11px] font-semibold text-[#166534]">{row.foto}</span>
-                            </span>
-                          ) : (
-                            <span className="text-[#475569]">{row.foto || '—'}</span>
-                          )}
+                        <td className="py-1.5 px-2.5 border border-[#B7C4D4] whitespace-nowrap font-sans font-normal text-[#1E293B] text-center">
+                          {row.foto || '—'}
                         </td>
                         <td
-                          className="py-1 px-2 border border-[#B7C4D4] font-sans font-normal text-[#1E293B] text-[11px] truncate max-w-[160px]"
+                          className="py-1.5 px-2.5 border border-[#B7C4D4] whitespace-nowrap font-sans font-normal text-[#1E293B] text-left"
                           title={row.nosb_impedimento}
                         >
                           {row.nosb_impedimento || '—'}
                         </td>
                         <td
-                          className="py-1 px-2 border border-[#B7C4D4] font-sans font-normal text-[#1E293B] text-[11px] truncate max-w-[160px]"
+                          className="py-1.5 px-2.5 border border-[#B7C4D4] whitespace-nowrap font-sans font-normal text-[#1E293B] text-left"
                           title={row.nosb_simulacao}
                         >
                           {row.nosb_simulacao || '—'}
                         </td>
                         <td
-                          className="py-1 px-2 border border-[#B7C4D4] font-sans font-normal text-[#1E293B] text-[11px] truncate max-w-[200px]"
+                          className="py-1.5 px-2.5 border border-[#B7C4D4] whitespace-nowrap font-sans font-normal text-[#1E293B] text-left"
                           title={row.consistencia}
                         >
                           {row.consistencia || '—'}
