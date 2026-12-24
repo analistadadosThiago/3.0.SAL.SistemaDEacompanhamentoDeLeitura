@@ -14,6 +14,7 @@ import {
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import jsPDF from 'jspdf';
+import { parseDateParts } from './ControleHorario';
 
 const EXTENDED_CODES_SET = new Set(EXTENDED_IMPEDIMENTO_CODES);
 const PAGE_SIZE = 20;
@@ -238,7 +239,7 @@ export const ControleProducao: React.FC = () => {
 
   const totalPagesPag = Math.ceil(groupedData.length / PAGE_SIZE) || 1;
 
-  // Exportar Dados completos (aba "Dados Completos por leiturista" + abas por MATR com congelamento, cores e bordas)
+  // Exportar Dados completos (aba "Dados Completos por leiturista" + abas por MATR com congelamento, cores, bordas, F/H e L/H)
   const exportControleProducaoExcel = async () => {
     if (filteredRecords.length === 0) return;
 
@@ -247,26 +248,32 @@ export const ControleProducao: React.FC = () => {
     const dateSlug = now.toISOString().slice(0, 10);
     const cicloSlug = filtroCiclo ? `_${filtroCiclo.replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
 
-    // 1) Dados para a aba "Dados Completos por leiturista" (TOTAL de todos os razões por leiturista, sem coluna RAZAO)
-    const leituristaMap = new Map<string, {
-      ano: number | string;
-      mes: string;
-      ciclo: string;
-      matr: string;
-      leit_urb: number;
-      leit_povoado: number;
-      leit_rural: number;
-      impedimentos: number;
-    }>();
-
     const formatMesNome = (rawMes: string): string => {
       const m = String(rawMes || '').trim();
       if (!m) return '';
       return m.charAt(0).toUpperCase() + m.slice(1).toLowerCase();
     };
 
-    // 2) Dados para as abas por MATR (agrupado por ANO, MÊS, CICLO, MATR, RAZAO, UL)
+    const parseTimeToMinutes = (timeStr: string): number | null => {
+      if (!timeStr) return null;
+      const clean = timeStr.trim().replace(/[hH]$/, '');
+      if (!clean) return null;
+      const parts = clean.split(/[:hH]/).filter((p) => p !== '');
+      if (parts.length < 2) return null;
+      const h = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10);
+      if (isNaN(h) || isNaN(m) || h < 0 || h > 47 || m < 0 || m > 59) return null;
+      return h * 60 + m;
+    };
+
+    // Limites F/H (Falha Hora): abaixo de 06:44h (404 min) ou acima de 07:16h (436 min)
+    // Entre 06:44h e 07:16h (inclusive) conta 0.
+    const FH_MIN_MINUTES = 6 * 60 + 44; // 06:44h
+    const FH_MAX_MINUTES = 7 * 60 + 16; // 07:16h
+
+    // Agrupamento para as abas por MATR (ANO, MÊS, CICLO, MATR, RAZAO, UL)
     const groupMap = new Map<string, {
+      ulKey: string;
       ano: number | string;
       mes: string;
       mesAno: string;
@@ -278,7 +285,12 @@ export const ControleProducao: React.FC = () => {
       leit_povoado: number;
       leit_rural: number;
       impedimentos: number;
+      minTimeMin: number | null;
+      maxTimeMin: number | null;
     }>();
+
+    // Primeiro registro (menor HORA) por DATA e RAZÃO (respeitando ano/mês/ciclo/matrícula)
+    const firstByMatrDateRazao = new Map<string, { minTime: number; ulKey: string }>();
 
     filteredRecords.forEach((r) => {
       const ano = r.Ano || '';
@@ -293,23 +305,10 @@ export const ControleProducao: React.FC = () => {
       const razao = rzRaw ? (/^\d+$/.test(rzRaw) ? rzRaw.padStart(2, '0') : rzRaw) : '—';
       const ul = r.rz_ul_lv !== undefined && r.rz_ul_lv !== null ? String(r.rz_ul_lv) : '';
 
-      const leituristaKey = `${ciclo}|||${mes}|||${ano}|||${matr}`;
-      if (!leituristaMap.has(leituristaKey)) {
-        leituristaMap.set(leituristaKey, {
-          ano,
-          mes,
-          ciclo,
-          matr,
-          leit_urb: 0,
-          leit_povoado: 0,
-          leit_rural: 0,
-          impedimentos: 0,
-        });
-      }
-
       const ulKey = `${ano}|||${mes.toUpperCase()}|||${ciclo}|||${matr}|||${razao}|||${ul}`;
       if (!groupMap.has(ulKey)) {
         groupMap.set(ulKey, {
+          ulKey,
           ano,
           mes,
           mesAno,
@@ -321,27 +320,45 @@ export const ControleProducao: React.FC = () => {
           leit_povoado: 0,
           leit_rural: 0,
           impedimentos: 0,
+          minTimeMin: null,
+          maxTimeMin: null,
         });
       }
 
-      const itemLeiturista = leituristaMap.get(leituristaKey)!;
       const itemUl = groupMap.get(ulKey)!;
 
       const tipo = String(r.tipo || '').trim().toUpperCase();
       if (tipo === 'URBANO') {
-        itemLeiturista.leit_urb += 1;
         itemUl.leit_urb += 1;
       } else if (tipo === 'POVOADO') {
-        itemLeiturista.leit_povoado += 1;
         itemUl.leit_povoado += 1;
       } else if (tipo === 'RURAL') {
-        itemLeiturista.leit_rural += 1;
         itemUl.leit_rural += 1;
       }
 
       if (EXTENDED_CODES_SET.has(String(r.nl || '').trim())) {
-        itemLeiturista.impedimentos += 1;
         itemUl.impedimentos += 1;
+      }
+
+      const tMin = parseTimeToMinutes(String(r.hora_original || ''));
+      if (tMin !== null) {
+        if (itemUl.minTimeMin === null || tMin < itemUl.minTimeMin) {
+          itemUl.minTimeMin = tMin;
+        }
+        if (itemUl.maxTimeMin === null || tMin > itemUl.maxTimeMin) {
+          itemUl.maxTimeMin = tMin;
+        }
+
+        const rawData = String(r.data_original || '').trim();
+        const dParts = parseDateParts(rawData);
+        const dateKey = dParts
+          ? `${dParts.year}-${String(dParts.month).padStart(2, '0')}-${String(dParts.day).padStart(2, '0')}`
+          : (rawData || 'SEM_DATA');
+        const dateRazaoKey = `${ano}|||${mes.toUpperCase()}|||${ciclo}|||${matr}|||${razao}|||${dateKey}`;
+        const prevFirst = firstByMatrDateRazao.get(dateRazaoKey);
+        if (!prevFirst || tMin < prevFirst.minTime) {
+          firstByMatrDateRazao.set(dateRazaoKey, { minTime: tMin, ulKey });
+        }
       }
     });
 
@@ -349,47 +366,14 @@ export const ControleProducao: React.FC = () => {
       return Math.max(0, (urb + povoado) - 8000 - imp + rural);
     };
 
-    const groupedByLeiturista = Array.from(leituristaMap.values())
-      .map((item) => {
-        const leit_total_pov_urb = item.leit_urb + item.leit_povoado;
-        const leit_total_rural = item.leit_rural;
-        const leit_total = leit_total_pov_urb + leit_total_rural;
-        const indicador = leit_total > 0 ? (item.impedimentos / leit_total) * 100 : 0;
-
-        const leiturasAPagar = calcLeiturasAPagar(
-          item.leit_urb,
-          item.leit_povoado,
-          item.leit_rural,
-          item.impedimentos
-        );
-
-        const baseExtraPag = leit_total_pov_urb > 8000 ? (leit_total_pov_urb - 8000) : 0;
-        const isPremiado = indicador <= 0.50;
-        const valorPremiacao = isPremiado ? 100.00 : 0.00;
-        const valorCalculado = (baseExtraPag * 0.15) + (item.leit_rural * 1.50) + valorPremiacao;
-        const valorTotal = `R$ ${valorCalculado.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-        return {
-          ...item,
-          leit_total_pov_urb,
-          leit_total_rural,
-          indicador,
-          leiturasAPagar,
-          valorTotal,
-        };
-      })
-      .sort((a, b) => {
-        const cmpCiclo = a.ciclo.localeCompare(b.ciclo, undefined, { numeric: true });
-        if (cmpCiclo !== 0) return cmpCiclo;
-        const cmpAno = Number(a.ano || 0) - Number(b.ano || 0);
-        if (cmpAno !== 0) return cmpAno;
-        const ordA = MONTH_ORDER[a.mes.toUpperCase()] || 99;
-        const ordB = MONTH_ORDER[b.mes.toUpperCase()] || 99;
-        if (ordA !== ordB) return ordA - ordB;
-        const cmpMes = a.mes.localeCompare(b.mes, undefined, { numeric: true });
-        if (cmpMes !== 0) return cmpMes;
-        return a.matr.localeCompare(b.matr, undefined, { numeric: true });
-      });
+    // Contabiliza F/H = 1 na UL do primeiro registro (menor HORA) de cada DATA + RAZÃO
+    // quando esse horário for < 06:44h ou > 07:16h (entre 06:44h e 07:16h inclusive = 0).
+    const fhByUlKey = new Map<string, number>();
+    firstByMatrDateRazao.forEach(({ minTime, ulKey }) => {
+      if (minTime < FH_MIN_MINUTES || minTime > FH_MAX_MINUTES) {
+        fhByUlKey.set(ulKey, (fhByUlKey.get(ulKey) || 0) + 1);
+      }
+    });
 
     const allRows = Array.from(groupMap.values()).map((item) => {
       const leit_total = item.leit_urb + item.leit_povoado + item.leit_rural;
@@ -400,15 +384,132 @@ export const ControleProducao: React.FC = () => {
         item.leit_rural,
         item.impedimentos
       );
+
+      const fh = fhByUlKey.get(item.ulKey) || 0;
+
+      // L/H: mesma lógica de tempo do menu 4.1 Controle de Tempo por UL (maxHora - minHora)
+      const tempoGastoMin =
+        item.minTimeMin !== null && item.maxTimeMin !== null
+          ? Math.max(0, item.maxTimeMin - item.minTimeMin)
+          : 0;
+      const tempoHoras = tempoGastoMin / 60;
+      const lh = tempoHoras > 0 ? leit_total / tempoHoras : 0;
+
       return {
         ...item,
         leit_total,
         leiturasAPagar,
         indicador,
+        fh,
+        tempoHoras,
+        lh,
       };
     });
 
     if (allRows.length === 0) return;
+
+    // Agrupar linhas por MATR para gerar abas e alimentar "Dados Completos por leiturista" com os exatos totais de cada matrícula
+    const byMatr = new Map<string, typeof allRows>();
+    allRows.forEach((row) => {
+      if (!byMatr.has(row.matr)) {
+        byMatr.set(row.matr, []);
+      }
+      byMatr.get(row.matr)!.push(row);
+    });
+
+    const sortedMatrs = Array.from(byMatr.keys()).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true })
+    );
+
+    const matrSummaries = sortedMatrs.map((matr) => {
+      const matrRows = byMatr.get(matr)!.sort((a, b) => {
+        const cmpAno = Number(a.ano || 0) - Number(b.ano || 0);
+        if (cmpAno !== 0) return cmpAno;
+        const ordA = MONTH_ORDER[a.mes.toUpperCase()] || 99;
+        const ordB = MONTH_ORDER[b.mes.toUpperCase()] || 99;
+        if (ordA !== ordB) return ordA - ordB;
+        const cmpCiclo = a.ciclo.localeCompare(b.ciclo, undefined, { numeric: true });
+        if (cmpCiclo !== 0) return cmpCiclo;
+        const cmpRazao = a.razao.localeCompare(b.razao, undefined, { numeric: true });
+        if (cmpRazao !== 0) return cmpRazao;
+        return a.ul.localeCompare(b.ul, undefined, { numeric: true });
+      });
+
+      const ciclosSet = new Set<string>();
+      const mesAnoMap = new Map<string, { ano: number; mesOrder: number; label: string }>();
+      let totalUrb = 0;
+      let totalPovoado = 0;
+      let totalRural = 0;
+      let totalLeit = 0;
+      let totalImp = 0;
+      let totalFh = 0;
+      let totalTempoHoras = 0;
+      let totalLeitComTempo = 0;
+
+      matrRows.forEach((r) => {
+        if (r.ciclo) ciclosSet.add(r.ciclo);
+        if (r.mesAno && r.mesAno !== '—') {
+          const mk = `${r.ano}|||${r.mes.toUpperCase()}`;
+          if (!mesAnoMap.has(mk)) {
+            mesAnoMap.set(mk, {
+              ano: Number(r.ano) || 0,
+              mesOrder: MONTH_ORDER[r.mes.toUpperCase()] || 99,
+              label: r.mesAno,
+            });
+          }
+        }
+        totalUrb += r.leit_urb;
+        totalPovoado += r.leit_povoado;
+        totalRural += r.leit_rural;
+        totalLeit += r.leit_total;
+        totalImp += r.impedimentos;
+        totalFh += r.fh;
+        if (r.tempoHoras > 0) {
+          totalTempoHoras += r.tempoHoras;
+          totalLeitComTempo += r.leit_total;
+        }
+      });
+
+      const totalPovUrb = totalUrb + totalPovoado;
+      const totalIndicador = totalLeit > 0 ? (totalImp / totalLeit) * 100 : 0;
+      const totalLeitAPagarMatr = calcLeiturasAPagar(totalUrb, totalPovoado, totalRural, totalImp);
+      const totalLh = matrRows.reduce((acc, r) => acc + Number(r.lh.toFixed(1)), 0);
+
+      const baseExtraPag = totalPovUrb > 8000 ? (totalPovUrb - 8000) : 0;
+      const isPremiado = totalIndicador <= 0.50;
+      const valorPremiacao = isPremiado ? 100.00 : 0.00;
+      const valorCalculado = (baseExtraPag * 0.15) + (totalRural * 1.50) + valorPremiacao;
+      const valorTotal = `R$ ${valorCalculado.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+      const cicloResumo = Array.from(ciclosSet)
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+        .join(', ') || 'PADRAO';
+
+      const mesAnoResumo = Array.from(mesAnoMap.values())
+        .sort((a, b) => (a.ano !== b.ano ? a.ano - b.ano : a.mesOrder - b.mesOrder))
+        .map((m) => m.label)
+        .join(', ') || '—';
+
+      return {
+        matr,
+        matrRows,
+        cicloResumo,
+        mesAnoResumo,
+        totalUrb,
+        totalPovoado,
+        totalRural,
+        totalPovUrb,
+        totalLeit,
+        totalImp,
+        totalFh,
+        totalTempoHoras,
+        totalLeitComTempo,
+        totalLh,
+        totalLeitAPagarMatr,
+        totalIndicador,
+        valorTotal,
+      };
+    });
 
     const wb = new ExcelJS.Workbook();
     const usedSheetNames = new Set<string>();
@@ -432,10 +533,28 @@ export const ControleProducao: React.FC = () => {
       fgColor: { argb: 'FFE2EFDA' }, // Verde claro (tema)
     };
 
+    const infmRedFill: ExcelJS.Fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFFFC7CE' }, // Vermelho claro
+    };
+
+    const infmGreenFill: ExcelJS.Fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFE2EFDA' }, // Verde claro
+    };
+
+    const TOOLTIP_FH =
+      'Falha Hora: corresponde a horário de início de trabalho que possa ser caracterizado como falha.';
+    const TOOLTIP_LH =
+      'Leitura Hora: corresponde ao tempo de realização de registro de leitura de uma instalação para a outra.';
+
     const applySheetBordersAndFreeze = (
       ws: ExcelJS.Worksheet,
       colWidths: number[],
-      hasTotalRow: boolean
+      hasTotalRow: boolean,
+      rowFills?: Map<number, ExcelJS.Fill>
     ) => {
       ws.views = [{ state: 'frozen', ySplit: 6 }];
       ws.columns = colWidths.map((width) => ({ width }));
@@ -447,6 +566,7 @@ export const ControleProducao: React.FC = () => {
         const row = ws.getRow(rIdx);
         const isHeader = rIdx === 6;
         const isTotal = hasTotalRow && rIdx === lastRowIdx;
+        const customFill = rowFills?.get(rIdx);
 
         for (let cIdx = 1; cIdx <= colCount; cIdx++) {
           const cell = row.getCell(cIdx);
@@ -460,6 +580,9 @@ export const ControleProducao: React.FC = () => {
             cell.fill = totalFill;
           } else if (rIdx === 1) {
             cell.font = { bold: true, size: 12, color: { argb: 'FF0F172A' } };
+          } else if (customFill) {
+            cell.fill = customFill;
+            cell.font = { color: { argb: 'FF000000' } };
           }
         }
 
@@ -469,7 +592,7 @@ export const ControleProducao: React.FC = () => {
       }
     };
 
-    // Aba: "Dados Completos por leiturista" (TOTAL de todos os razões, sem coluna RAZAO)
+    // 1) Aba: "Dados Completos por leiturista" (trazendo exatamente os totais de cada aba por matrícula)
     const dadosSheetName = 'Dados Completos por leiturista';
     usedSheetNames.add(dadosSheetName.toLowerCase());
     const wsDados = wb.addWorksheet(dadosSheetName);
@@ -479,10 +602,8 @@ export const ControleProducao: React.FC = () => {
     wsDados.addRow([`Data e Hora do Relatório: ${dataHoraStr}`]);
     wsDados.addRow([`Filtros: Ciclo ${filtroCiclo || 'Todos'} | Ano ${filtroAno || 'Todos'} | Matrícula ${filtroMatr || 'Todas'}`]);
     wsDados.addRow([]);
-    wsDados.addRow([
+    const dadosHeaderRow = wsDados.addRow([
       'CICLO',
-      'MES',
-      'ANO',
       'MATR',
       'Leituras Urbanos',
       'Leituras Povoado',
@@ -491,41 +612,59 @@ export const ControleProducao: React.FC = () => {
       'LEIT. TOTAL (rural)',
       'Impedimentos',
       'INFM',
+      'F/H',
+      'OBSERVAÇÃO DE F/H',
+      'L/H',
+      'OBSERVAÇÃO DE L/H',
       'LEITURAS A PAGAR',
       'VALOR TOTAL',
     ]);
+    dadosHeaderRow.getCell(10).note = TOOLTIP_FH;
+    dadosHeaderRow.getCell(12).note = TOOLTIP_LH;
 
-    groupedByLeiturista.forEach((r) => {
-      wsDados.addRow([
-        r.ciclo,
-        r.mes,
-        r.ano,
-        r.matr,
-        r.leit_urb,
-        r.leit_povoado,
-        r.leit_rural,
-        r.leit_total_pov_urb,
-        r.leit_total_rural,
-        r.impedimentos,
-        `${r.indicador.toFixed(2).replace('.', ',')}%`,
-        r.leiturasAPagar,
-        r.valorTotal,
+    const dadosRowFills = new Map<number, ExcelJS.Fill>();
+
+    matrSummaries.forEach((s) => {
+      const addedRow = wsDados.addRow([
+        s.cicloResumo,
+        s.matr,
+        s.totalUrb,
+        s.totalPovoado,
+        s.totalRural,
+        s.totalPovUrb,
+        s.totalRural,
+        s.totalImp,
+        `${s.totalIndicador.toFixed(2).replace('.', ',')}%`,
+        s.totalFh,
+        '',
+        Number(s.totalLh.toFixed(1)),
+        '',
+        s.totalLeitAPagarMatr,
+        s.valorTotal,
       ]);
+      addedRow.getCell(12).numFmt = '0.0';
+
+      // 2) Regra de cor por INFM
+      if (s.totalIndicador > 0.51) {
+        dadosRowFills.set(addedRow.number, infmRedFill);
+      } else if (s.totalIndicador <= 0.50) {
+        dadosRowFills.set(addedRow.number, infmGreenFill);
+      }
     });
 
-    const totalDadosUrb = groupedByLeiturista.reduce((acc, r) => acc + r.leit_urb, 0);
-    const totalDadosPov = groupedByLeiturista.reduce((acc, r) => acc + r.leit_povoado, 0);
-    const totalDadosRur = groupedByLeiturista.reduce((acc, r) => acc + r.leit_rural, 0);
+    const totalDadosUrb = matrSummaries.reduce((acc, s) => acc + s.totalUrb, 0);
+    const totalDadosPov = matrSummaries.reduce((acc, s) => acc + s.totalPovoado, 0);
+    const totalDadosRur = matrSummaries.reduce((acc, s) => acc + s.totalRural, 0);
     const totalDadosPovUrb = totalDadosUrb + totalDadosPov;
     const totalDadosGeral = totalDadosPovUrb + totalDadosRur;
-    const totalDadosImp = groupedByLeiturista.reduce((acc, r) => acc + r.impedimentos, 0);
+    const totalDadosImp = matrSummaries.reduce((acc, s) => acc + s.totalImp, 0);
     const totalDadosInfm = totalDadosGeral > 0 ? (totalDadosImp / totalDadosGeral) * 100 : 0;
-    const totalDadosLeitPagar = groupedByLeiturista.reduce((acc, r) => acc + r.leiturasAPagar, 0);
+    const totalDadosFh = matrSummaries.reduce((acc, s) => acc + s.totalFh, 0);
+    const totalDadosLh = matrSummaries.reduce((acc, s) => acc + Number(s.totalLh.toFixed(1)), 0);
+    const totalDadosLeitPagar = matrSummaries.reduce((acc, s) => acc + s.totalLeitAPagarMatr, 0);
 
-    wsDados.addRow([
+    const dadosTotalRow = wsDados.addRow([
       'TOTAL',
-      '',
-      '',
       '',
       totalDadosUrb,
       totalDadosPov,
@@ -534,29 +673,23 @@ export const ControleProducao: React.FC = () => {
       totalDadosRur,
       totalDadosImp,
       `${totalDadosInfm.toFixed(2).replace('.', ',')}%`,
+      totalDadosFh,
+      '',
+      Number(totalDadosLh.toFixed(1)),
+      '',
       totalDadosLeitPagar,
       '',
     ]);
+    dadosTotalRow.getCell(12).numFmt = '0.0';
 
     applySheetBordersAndFreeze(
       wsDados,
-      [24, 14, 8, 12, 18, 18, 16, 28, 20, 15, 12, 18, 16],
-      true
+      [24, 12, 18, 18, 16, 28, 20, 15, 12, 10, 26, 10, 26, 18, 16],
+      true,
+      dadosRowFills
     );
 
-    // Abas separadas por MATR
-    const byMatr = new Map<string, typeof allRows>();
-    allRows.forEach((row) => {
-      if (!byMatr.has(row.matr)) {
-        byMatr.set(row.matr, []);
-      }
-      byMatr.get(row.matr)!.push(row);
-    });
-
-    const sortedMatrs = Array.from(byMatr.keys()).sort((a, b) =>
-      a.localeCompare(b, undefined, { numeric: true })
-    );
-
+    // 5) Abas separadas por MATR com ordem exata de 16 colunas
     const headersMatr = [
       'MÊS/ANO',
       'CICLO',
@@ -568,26 +701,17 @@ export const ControleProducao: React.FC = () => {
       'LEIT. RURAL',
       'LEIT. TOTAL',
       'IMPEDIMENTOS',
+      'F/H',
+      'OBSERVAÇÃO DE F/H',
+      'L/H',
+      'OBSERVAÇÃO DE L/H',
       'LEITURAS A PAGAR',
       'INDICADOR (%)',
     ];
 
-    sortedMatrs.forEach((matr) => {
-      const matrRows = byMatr.get(matr)!.sort((a, b) => {
-        const cmpAno = Number(a.ano || 0) - Number(b.ano || 0);
-        if (cmpAno !== 0) return cmpAno;
-        const ordA = MONTH_ORDER[a.mes.toUpperCase()] || 99;
-        const ordB = MONTH_ORDER[b.mes.toUpperCase()] || 99;
-        if (ordA !== ordB) return ordA - ordB;
-        const cmpCiclo = a.ciclo.localeCompare(b.ciclo, undefined, { numeric: true });
-        if (cmpCiclo !== 0) return cmpCiclo;
-        const cmpRazao = a.razao.localeCompare(b.razao, undefined, { numeric: true });
-        if (cmpRazao !== 0) return cmpRazao;
-        return a.ul.localeCompare(b.ul, undefined, { numeric: true });
-      });
-
+    matrSummaries.forEach((s) => {
       // Sanitiza nome da aba para atender às restrições do Excel (máx 31 chars, sem : \ / ? * [ ])
-      let baseName = matr.replace(/[:\\/?*\[\]]/g, '_').trim() || 'SEM_MATR';
+      let baseName = s.matr.replace(/[:\\/?*\[\]]/g, '_').trim() || 'SEM_MATR';
       baseName = baseName.slice(0, 31);
       let sheetName = baseName;
       let suffix = 2;
@@ -600,14 +724,16 @@ export const ControleProducao: React.FC = () => {
 
       const ws = wb.addWorksheet(sheetName);
       ws.addRow(['SAL – Sistema de Análise de Leitura']);
-      ws.addRow([`Relatório: 3.3. Controle de Produção – Matrícula ${matr}`]);
+      ws.addRow([`Relatório: 3.3. Controle de Produção – Matrícula ${s.matr}`]);
       ws.addRow([`Data e Hora do Relatório: ${dataHoraStr}`]);
       ws.addRow([`Filtros: Ciclo ${filtroCiclo || 'Todos'} | Ano ${filtroAno || 'Todos'} | Matrícula ${filtroMatr || 'Todas'}`]);
       ws.addRow([]);
-      ws.addRow(headersMatr);
+      const headerRow = ws.addRow(headersMatr);
+      headerRow.getCell(11).note = TOOLTIP_FH;
+      headerRow.getCell(13).note = TOOLTIP_LH;
 
-      matrRows.forEach((r) => {
-        ws.addRow([
+      s.matrRows.forEach((r) => {
+        const dataRow = ws.addRow([
           r.mesAno,
           r.ciclo,
           r.matr,
@@ -618,37 +744,39 @@ export const ControleProducao: React.FC = () => {
           r.leit_rural,
           r.leit_total,
           r.impedimentos,
+          r.fh,
+          '',
+          Number(r.lh.toFixed(1)),
+          '',
           r.leiturasAPagar,
           `${r.indicador.toFixed(2).replace('.', ',')}%`,
         ]);
+        dataRow.getCell(13).numFmt = '0.0';
       });
 
-      const totalUrb = matrRows.reduce((acc, r) => acc + r.leit_urb, 0);
-      const totalPovoado = matrRows.reduce((acc, r) => acc + r.leit_povoado, 0);
-      const totalRural = matrRows.reduce((acc, r) => acc + r.leit_rural, 0);
-      const totalLeit = matrRows.reduce((acc, r) => acc + r.leit_total, 0);
-      const totalImp = matrRows.reduce((acc, r) => acc + r.impedimentos, 0);
-      const totalLeitAPagarMatr = calcLeiturasAPagar(totalUrb, totalPovoado, totalRural, totalImp);
-      const totalIndicador = totalLeit > 0 ? (totalImp / totalLeit) * 100 : 0;
-
-      ws.addRow([
+      const totalRow = ws.addRow([
         'TOTAL',
         '',
         '',
         '',
         '',
-        totalUrb,
-        totalPovoado,
-        totalRural,
-        totalLeit,
-        totalImp,
-        totalLeitAPagarMatr,
-        `${totalIndicador.toFixed(2).replace('.', ',')}%`,
+        s.totalUrb,
+        s.totalPovoado,
+        s.totalRural,
+        s.totalLeit,
+        s.totalImp,
+        s.totalFh,
+        '',
+        Number(s.totalLh.toFixed(1)),
+        '',
+        s.totalLeitAPagarMatr,
+        `${s.totalIndicador.toFixed(2).replace('.', ',')}%`,
       ]);
+      totalRow.getCell(13).numFmt = '0.0';
 
       applySheetBordersAndFreeze(
         ws,
-        [16, 24, 12, 10, 14, 12, 16, 14, 14, 15, 18, 16],
+        [16, 24, 12, 10, 14, 12, 16, 14, 14, 15, 10, 26, 10, 26, 18, 16],
         true
       );
     });

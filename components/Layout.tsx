@@ -4,7 +4,7 @@ import Logo from './Logo';
 import { 
   LayoutDashboard, Search, Users, Camera, ShieldCheck,
   Clock, GitCommit, Printer, FileQuestion, Database,
-  ChevronLeft, ChevronRight, Menu, ChevronDown, TrendingUp, Timer, Ban
+  ChevronLeft, ChevronRight, Menu, ChevronDown, TrendingUp, Timer, Ban, X, CheckCircle2
 } from 'lucide-react';
 
 export type TabType = 
@@ -49,6 +49,7 @@ export const Layout: React.FC<LayoutProps> = ({
 }) => {
   const { records, loading, error, isConfigured, reloadSupabaseData } = useData();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [showSyncPopup, setShowSyncPopup] = useState(true);
   const [time, setTime] = useState(new Date());
 
   // Category collapse states
@@ -314,6 +315,57 @@ export const Layout: React.FC<LayoutProps> = ({
           {formattedDateTime()}
         </div>
       </footer>
+
+      {/* POPUP CENTRALIZADO DE CARREGAMENTO DO BANCO DE DADOS NA ABERTURA DO SISTEMA */}
+      {showSyncPopup && (loading || (!error && isConfigured)) && (
+        <div className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-6 text-slate-300">
+            {!loading && !error && isConfigured && (
+              <button
+                type="button"
+                onClick={() => setShowSyncPopup(false)}
+                aria-label="Fechar"
+                className="absolute top-3.5 right-3.5 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+
+            <div className="flex flex-col items-center text-center gap-4">
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-300 shadow-sm">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0 animate-pulse"></span>
+                <Database className={`w-3.5 h-3.5 text-emerald-400 ${loading ? 'animate-spin' : ''}`} />
+                <span className="font-medium">Supabase Conectado</span>
+                <span className="text-[11px] font-mono text-emerald-400 font-bold">
+                  ({records.length})
+                </span>
+              </div>
+
+              {loading ? (
+                <p className="text-xs text-slate-300 font-medium leading-relaxed">
+                  Aguarde até que o banco de dados seja completamente sincronizado para o uso.
+                </p>
+              ) : (
+                <>
+                  <div className="flex items-center justify-center gap-2 text-emerald-300">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <p className="text-sm font-semibold">
+                      Sistema comunicado com o Banco de dados por completo.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowSyncPopup(false)}
+                    className="mt-1 px-6 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm"
+                  >
+                    OK
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
